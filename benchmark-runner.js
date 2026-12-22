@@ -2,6 +2,7 @@
 
 // Synchronous, trusted offline policies only. This code enforces transaction
 // attempts, not CPU/time/token limits or a sandbox for arbitrary model code.
+const { createHash } = require("node:crypto");
 const E = require("./engine.js");
 const Data = require("./data.js");
 const { createBenchmarkSession } = require("./benchmark.js");
@@ -26,6 +27,14 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
   const session = createBenchmarkSession(scenario, seed);
   const actions = { attempted: 0, consumed: 0, successful: 0, rejected: 0, overBudget: 0 };
   let final = JSON.parse(session.observe());
+  // Fingerprint only public path data. Private accounting, event-generated
+  // IDs and player-dependent event choices may legitimately differ.
+  const marketPath = createHash("sha256");
+  const recordMarketPath = observation => marketPath.update(JSON.stringify([
+    observation.monthsElapsed, observation.metrics, observation.prices,
+    observation.modifiers, observation.pendingEvent?.title ?? null
+  ]) + "\n");
+  recordMarketPath(final);
   let peak = final.netWorth;
   let maxDollars = 0;
   let maxFraction = 0;
@@ -68,6 +77,7 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
 
     if (!JSON.parse(session.step(advanceAction)).ok) throw new Error("Benchmark clock could not advance.");
     final = JSON.parse(session.observe());
+    recordMarketPath(final);
     peak = Math.max(peak, final.netWorth);
     maxDollars = Math.max(maxDollars, peak - final.netWorth);
     if (peak > 0) maxFraction = Math.max(maxFraction, (peak - final.netWorth) / peak);
@@ -86,6 +96,7 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
       monthEndRawNetWorthDrawdownFraction: round(maxFraction, 8),
       nonpositiveRawNetWorthMonths: nonpositiveMonths
     },
+    marketPathSha256: marketPath.digest("hex"),
     endingVtiPrice: final.prices.vti
   };
 }

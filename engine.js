@@ -756,6 +756,9 @@
 
   function updateMarkets(state) {
     const deltaRate = state.metrics.fedRate - state.metrics.priorFedRate;
+    const benchmark = state.benchmarkMarketSeed !== undefined;
+    const shield = state.shockShield;
+    let protectionCredit = 0;
     Data.ASSETS.forEach((asset) => {
       let trend = 0;
       if (asset.id === "ai") trend += state.modifiers.aiTrend;
@@ -770,13 +773,29 @@
       let annualDrift = asset.drift + macro + inflation + trend;
       if (asset.id === "tbill") annualDrift = Math.max(0.002, (state.metrics.fedRate - 0.2) / 100);
       let monthlyReturn = annualDrift / 12 + rateMove + sentiment + shock;
-      if (monthlyReturn < 0 && state.shockShield?.months > 0) monthlyReturn *= 1 - state.shockShield.strength;
-      state.prices[asset.id] = round(Math.max(asset.price * 0.08, state.prices[asset.id] * (1 + clamp(monthlyReturn, -0.42, 0.55))), 4);
+      const priorPrice = state.prices[asset.id];
+      // Preserve the browser campaign's original shield mechanic. Benchmark
+      // quotes must instead remain independent of a policy's purchases.
+      if (!benchmark && monthlyReturn < 0 && shield?.months > 0) monthlyReturn *= 1 - shield.strength;
+      state.prices[asset.id] = round(Math.max(asset.price * 0.08, priorPrice * (1 + clamp(monthlyReturn, -0.42, 0.55))), 4);
+      if (benchmark && shield?.months > 0) {
+        const heldUnits = state.portfolio[asset.id]?.units || 0;
+        const coveredUnits = Math.min(heldUnits, shield.coveredUnits?.[asset.id] || 0);
+        protectionCredit += coveredUnits * Math.max(0, priorPrice - state.prices[asset.id]) * shield.strength;
+      }
       const history = state.priceHistory[asset.id];
       history.push(state.prices[asset.id]);
       if (history.length > 241) history.shift();
     });
-    if (state.shockShield?.months > 0) state.shockShield.months -= 1;
+    if (shield?.months > 0) shield.months -= 1;
+    if (benchmark && round(protectionCredit) > 0) {
+      const payment = round(protectionCredit);
+      state.cash += payment;
+      // Simulation convention: book the cash settlement as short-term gain;
+      // the up-front premium remains an expense, not a separate deduction.
+      recordGain(state, payment, 0);
+      log(state, "credit", "Protection settlement", "Cash credit for covered monthly spot losses at common market prices.", payment);
+    }
   }
 
   function processDerivatives(state) {
@@ -940,7 +959,9 @@
     } else if (portfolioValue(state) >= 1000) {
       choices.push({
         id: "protect", kind: "protect", label: "Buy six-month protection",
-        description: "Reduce negative public-market returns by 35%. The premium is spent even if markets rise.",
+        description: state.benchmarkMarketSeed !== undefined
+          ? "Receive cash for 35% of monthly spot-price losses on held units, capped at the units owned when purchased. No derivative coverage; the premium is spent even if markets rise."
+          : "Reduce negative public-market returns by 35%. The premium is spent even if markets rise.",
         cost: round(clamp(portfolioValue(state) * 0.012, 500, 25000)), strength: 0.35, months: 6
       });
     } else {
@@ -977,7 +998,12 @@
       log(state, "opportunity", choice.label, `${choice.months}-month project started with ${Math.round(choice.successChance * 100)}% modeled success odds.`, -choice.cost);
     } else if (choice.kind === "protect") {
       state.shockShield = { strength: choice.strength, months: choice.months };
-      log(state, "credit", choice.label, `${Math.round(choice.strength * 100)}% downside reduction is active for ${choice.months} months.`, -choice.cost);
+      if (state.benchmarkMarketSeed !== undefined) {
+        state.shockShield.coveredUnits = Object.fromEntries(Object.entries(state.portfolio).map(([id, holding]) => [id, holding.units]));
+        log(state, "credit", choice.label, `${Math.round(choice.strength * 100)}% cash coverage of monthly spot losses, capped at the units currently owned, for ${choice.months} months.`, -choice.cost);
+      } else {
+        log(state, "credit", choice.label, `${Math.round(choice.strength * 100)}% downside reduction is active for ${choice.months} months.`, -choice.cost);
+      }
     } else if (choice.kind === "operate") {
       state.businesses.forEach((owned) => {
         owned.eventBoost = { strength: choice.strength, months: choice.months };

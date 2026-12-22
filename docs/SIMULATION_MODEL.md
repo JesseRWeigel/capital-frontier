@@ -80,10 +80,24 @@ or event schedule in a paired run. Ordinary `createGame` campaigns and old
 saves retain their original random trajectories.
 
 Compare policies on identical sets of scenarios and seeds, including losses.
-There are important limitations: private operating risks still share a stream,
-and the existing event-protection mechanic can modify public prices at the
-player level even with identical exogenous shocks. Consequently this is only a
-reproducibility primitive, not a finalized common-market-price benchmark.
+Private operating risks still share a stream, so acquiring a different number
+of businesses, properties or projects can change their private outcomes.
+However, benchmark market-model version 2 keeps every public quote common
+across policies for a given seed, even when one selects event protection.
+In ordinary campaigns the original protection mechanic still dampens falling
+prices. In benchmarks it instead pays a cash settlement for 35% of observed
+monthly spot-price declines for six advances, summed across covered assets
+and rounded to cents. Coverage per asset is the lesser of units owned at
+purchase and units still held when the month advances; newly acquired assets
+and exposure beyond that cap do not receive payments. Coverage is not a
+tradable position, has no derivative coverage and is replaced (not stacked)
+if protection is purchased again. A sold unit receives no payment unless it
+is held again at advance time within the original cap. Payment enters the
+simulated short-term gains ledger; the premium is an expense and is not a
+separate tax deduction. This is a game convention, not an insurance product
+or tax recommendation. Existing browser games and ordinary saves are unchanged.
+Start fresh for scored benchmark trials; pre-version-2 benchmark states with
+an active protection but no recorded covered units cannot claim a cash credit.
 The Node-only `benchmark.js` module exposes
 `createBenchmarkSession(scenarioId, seed)` for a trusted driver. For example:
 
@@ -136,8 +150,9 @@ complete report uses nominal, simulated dollars:
 - Starting net worth, insolvency count and margin-call count are also reported
   to aid interpretation. Use the same starting scenario/seed set for comparisons.
 
-The report is repeatable and does not change the actual session or its final
-observation. It is a terminal accounting convention, not a complete
+A complete report also includes `marketModelVersion: 2` to distinguish this
+common-price protection convention from earlier results. The report is
+repeatable and does not change the actual session or its final observation. It is a terminal accounting convention, not a complete
 liquidation, a risk-adjusted return metric, or a real investment performance
 measure. The Node-only trusted baseline driver below explicitly budgets action
 attempts; external compute/time limits and comprehensive risk measurements
@@ -172,7 +187,7 @@ action slots. This is an offline in-process driver for trusted code, not a
 sandbox or a bound on policy execution/token usage.
 
 The report includes the terminal accounting snapshot described above, action
-counts, end-of-trial VTI price as a simple cross-policy check, and maximum
+counts, end-of-trial VTI price, a `marketPathSha256` fingerprint, and maximum
 dollar and fractional drawdown from the observed raw net worth through the
 initial and each post-advance month-end snapshot. Those two maxima need not
 occur in the same month. Drawdown may exceed 100% if observed wealth becomes
@@ -187,7 +202,13 @@ involved.
 
 For example, `runBaselines([{ scenario: "bootstrap", seed: 42 }], 4)`
 reproduces a single pair. Public seeds are regression controls, not held-out
-evaluation data. The two supplied policies never activate event protection,
-so their VTI prices can be compared directly, but the wider simulation's
-player-specific market protection limitation remains; do not use the driver
-alone as evidence of a common market path for arbitrary strategies.
+evaluation data. A market path fingerprint covers all 241 initial and post-advance snapshots:
+month number, macro metrics, every public quote, modifiers, and the public
+event title (or null), hashed as newline-delimited JSON arrays. Compare it
+across policies in a matched seed/scenario pair and investigate any mismatch.
+It excludes player-specific event choices and generated IDs, balances, private
+outcomes and actions. The fingerprint checks observed common paths, not
+independent provenance or isolation of arbitrary untrusted policy code.
+Private asset operations still depend on a policy's decisions and shared
+private RNG. Separate held-out cases and a real model/compute-budget adapter
+remain necessary for a credible agent evaluation.
