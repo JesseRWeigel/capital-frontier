@@ -52,8 +52,13 @@ function parseAction(input) {
   return action;
 }
 
+function cents(value) {
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
 function createBenchmarkSession(scenarioId, seed) {
   const state = E.createBenchmarkGame(scenarioId, seed);
+  const initialNetWorth = E.netWorth(state);
 
   function observe() {
     // Allowlist, not a state spread with a seed blacklist.
@@ -90,7 +95,49 @@ function createBenchmarkSession(scenarioId, seed) {
       : { ok: true, message: "Dismissed." });
   }
 
-  return Object.freeze({ observe, step });
+  function result() {
+    if (!state.finished) return JSON.stringify({ status: "incomplete", monthsElapsed: state.monthsElapsed });
+
+    // Apply the ordinary voluntary derivative settlement rules to a copy.
+    // This credits current option value and remaining future margin, with
+    // corresponding realized gains/losses, but never advances time or draws
+    // an additional private-project outcome.
+    const terminal = E.deepClone(state);
+    for (const position of state.derivatives) E.closeDerivative(terminal, position.id);
+
+    const unsettledTaxes = Object.values(terminal.taxes)
+      .filter(ledger => !ledger.settled)
+      .map(ledger => ({
+        year: ledger.year,
+        balance: ledger.balance ?? cents(E.calculateTax(ledger).total - ledger.withheld - ledger.estimatedPaid)
+      }));
+    const accruedTaxBalance = cents(unsettledTaxes.reduce((sum, tax) => sum + tax.balance, 0));
+
+    return JSON.stringify({
+      status: "complete",
+      accountingVersion: 1,
+      scenario: state.scenario,
+      monthsElapsed: state.monthsElapsed,
+      initialNetWorth,
+      rawNetWorth: E.netWorth(state),
+      derivativeCloseoutProceeds: cents(terminal.cash - state.cash),
+      unsettledTaxes,
+      accruedTaxBalance,
+      terminalNetWorth: cents(E.netWorth(terminal) - accruedTaxBalance),
+      terminalCash: cents(terminal.cash - accruedTaxBalance),
+      // Projects have no early sale method in the simulation. Report the
+      // money committed, but credit no hypothetical future payout.
+      unresolvedProjects: {
+        count: state.opportunities.length,
+        committedCapital: cents(state.opportunities.reduce((sum, project) => sum + project.stake, 0)),
+        creditedValue: 0
+      },
+      bankruptcies: state.bankruptcies,
+      marginCalls: state.stats.marginCalls
+    });
+  }
+
+  return Object.freeze({ observe, step, result });
 }
 
 module.exports = { createBenchmarkSession };
