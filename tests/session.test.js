@@ -1,0 +1,72 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const E = require("../engine.js");
+const { createBenchmarkSession } = require("../benchmark.js");
+const read = session => JSON.parse(session.observe());
+const step = (session, name, ...args) => JSON.parse(session.step(JSON.stringify({ name, args })));
+
+test("benchmark JSON session does not disclose seed or mutable engine state", () => {
+  const session = createBenchmarkSession("bootstrap", 42);
+  assert.deepEqual(Object.keys(session).sort(), ["observe", "step"]);
+  assert.equal(Object.isFrozen(session), true);
+  const before = session.observe();
+  const observed = read(session);
+  for (const key of ["seed", "benchmarkMarketSeed", "version", "ids", "seenEvents"]) assert.equal(Object.hasOwn(observed, key), false);
+  observed.cash = 1e10; observed.prices.vti = 0; observed.portfolio.vti = { units: 1e12 };
+  assert.equal(session.observe(), before);
+});
+test("malformed or unsupported actions cannot modify the trial", () => {
+  const s = createBenchmarkSession("bootstrap", 42);
+  assert.equal(step(s, "buyBusiness", "detailing").ok, true);
+  const id = read(s).businesses[0].id;
+  const before = s.observe();
+  for (const input of [
+    null, {}, "", "{", " ".repeat(4097), "null", "[]", '{"name":"advanceMonth","args":[],"seed":0}',
+    '{"name":"constructor","args":[]}', '{"name":"serialize","args":[]}', '{"name":"hydrate","args":[]}',
+    '{"name":"buyAsset","args":["vti","500"]}', '{"name":"buyAsset","args":["vti",1e999]}',
+    JSON.stringify({name:"setReinvestment",args:[id,"bad"]}), JSON.stringify({name:"setReinvestment",args:[id,0.6]}),
+    JSON.stringify({name:"setReinvestment",args:[id,null]}), '{"name":"advanceMonth","args":[1]}'
+  ]) {
+    assert.equal(JSON.parse(s.step(input)).ok, false);
+    assert.equal(s.observe(), before);
+  }
+  assert.equal(step(s, "setReinvestment", id, 0.3).ok, true);
+  assert.equal(read(s).businesses[0].reinvest, 0.3);
+  assert.ok(step(s, "advanceMonth").ok);
+  assert.ok(Number.isFinite(read(s).cash));
+});
+test("valid JSON actions reproduce exact underlying engine outcomes", () => {
+  const s = createBenchmarkSession("bootstrap", 42);
+  const raw = E.createBenchmarkGame("bootstrap", 42);
+  const both = (name, ...args) => {
+    const left = step(s, name, ...args);
+    const right = E[name](raw, ...args);
+    assert.equal(left.ok, right?.ok ?? true);
+    const o = read(s);
+    assert.equal(o.netWorth, E.netWorth(raw));
+    assert.equal(o.cash, raw.cash);
+    assert.deepEqual(o.prices, raw.prices);
+    assert.deepEqual(o.businesses, raw.businesses);
+    assert.deepEqual(o.portfolio, raw.portfolio);
+    assert.deepEqual(o.pendingEvent, raw.pendingEvent);
+  };
+  both("buyBusiness", "detailing");
+  both("buyAsset", "vti", 5000);
+  both("takeDeal", E.availableDeals(raw)[0].key);
+  for (let i = 0; i < E.GAME_MONTHS; i++) {
+    both("advanceMonth");
+    if (raw.pendingEvent && !raw.finished) both("resolveEventChoice", "hold");
+  }
+  assert.equal(read(s).finished, true);
+});
+test("all state-changing actions are rejected once a session ends", () => {
+  const s = createBenchmarkSession("bootstrap", 42);
+  for (let i = 0; i < E.GAME_MONTHS; i++) assert.equal(step(s, "advanceMonth").ok, true);
+  assert.equal(read(s).finished, true);
+  const before = s.observe();
+  for (const action of [["buyAsset","vti",100], ["takeLoan", 5000], ["advanceMonth"], ["dismissEvent"], ["fileBankruptcy"]]) {
+    assert.equal(step(s, ...action).ok, false);
+    assert.equal(s.observe(), before);
+  }
+});
