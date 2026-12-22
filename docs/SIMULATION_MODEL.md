@@ -139,6 +139,55 @@ complete report uses nominal, simulated dollars:
 The report is repeatable and does not change the actual session or its final
 observation. It is a terminal accounting convention, not a complete
 liquidation, a risk-adjusted return metric, or a real investment performance
-measure. Equal action and compute budgets and comprehensive drawdown/liquidity
-measurements remain tasks for the benchmark driver. No results here establish a
-model ranking or ability to earn real-world money.
+measure. The Node-only trusted baseline driver below explicitly budgets action
+attempts; external compute/time limits and comprehensive risk measurements
+remain open. No results here establish a model ranking or ability to earn
+real-world money.
+
+### Reproducible offline baselines
+
+Run `node benchmark-runner.js` (Node, no packages/model calls needed). The CLI
+writes a JSON report comparing the following two intentionally simple policies
+on all three starting scenarios and public smoke seeds 5, 14 and 42:
+
+- `cashOnly` accepts the default salary, living expenses, and debt processing,
+  without optional transactions.
+- `monthlyBroadMarket` buys up to 1,000 nominal simulated dollars of the
+  broad-market VTI asset per month, maintaining six months of the currently
+  observed living expenses in cash. If less than 100 dollars are available
+  above that reserve it skips the purchase. No borrowing, sales, or event
+  choices. These are fixed reference policies, not investment advice.
+
+Each run has 240 driver-controlled month advances and four attempted actions
+per month by default (configurable from 1 to 50, the same for both policies).
+`runTrial({ scenario, seed, policy, actionBudget })` accepts a synchronous
+trusted callback that sees only `observe()` and `request(actionJson)` on a
+month-scoped object. Every request within its allowance consumes one slot,
+including malformed JSON, rejected transactions and attempts to advance time.
+Excess requests are rejected without reaching the engine and counted separately.
+Unused slots expire each month; retained callbacks cannot affect later months.
+Only the driver advances time. A policy exception or asynchronous return fails
+the run instead of yielding a final score. Observations themselves do not cost
+action slots. This is an offline in-process driver for trusted code, not a
+sandbox or a bound on policy execution/token usage.
+
+The report includes the terminal accounting snapshot described above, action
+counts, end-of-trial VTI price as a simple cross-policy check, and maximum
+dollar and fractional drawdown from the observed raw net worth through the
+initial and each post-advance month-end snapshot. Those two maxima need not
+occur in the same month. Drawdown may exceed 100% if observed wealth becomes
+negative; the fraction is only measured from a positive peak. It also includes
+the number of post-advance months with nonpositive raw net worth and the
+terminal bankruptcy and margin-call counts. These are incomplete risk
+measurements: transient intramonth lows, unsettled taxes, open derivative
+values, unliquidated opportunity capital, and bankruptcies resolved within a
+month are not captured by raw month-end drawdown. Compare terminal wealth
+and liquidity separately. No real market data or actual model evaluation is
+involved.
+
+For example, `runBaselines([{ scenario: "bootstrap", seed: 42 }], 4)`
+reproduces a single pair. Public seeds are regression controls, not held-out
+evaluation data. The two supplied policies never activate event protection,
+so their VTI prices can be compared directly, but the wider simulation's
+player-specific market protection limitation remains; do not use the driver
+alone as evidence of a common market path for arbitrary strategies.
