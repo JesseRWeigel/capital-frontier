@@ -2,6 +2,7 @@
 
 const path = require("node:path");
 const fs = require("node:fs");
+const assert = require("node:assert/strict");
 const { chromium } = require("playwright");
 
 let browser;
@@ -10,10 +11,43 @@ let browser;
   const outputDir = path.join(__dirname, "screenshots");
   fs.mkdirSync(outputDir, { recursive: true });
   browser = await chromium.launch({
-    executablePath: "/usr/bin/google-chrome",
+    executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || "/usr/bin/google-chrome",
     headless: true,
     args: ["--no-sandbox", "--disable-gpu"]
   });
+  // A focused native button must receive Space, rather than advancing the
+  // economy behind the user's back. The turn shortcut still works on the game.
+  const keyboardContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const keyboardPage = await keyboardContext.newPage();
+  await keyboardPage.goto("http://127.0.0.1:4173", { waitUntil: "networkidle" });
+  await keyboardPage.locator("#start-game").click();
+  const keyboardDate = () => keyboardPage.locator("#date-label").textContent();
+  const firstMonth = await keyboardDate();
+  await keyboardPage.evaluate(() => document.activeElement.blur());
+  await keyboardPage.keyboard.press("Space");
+  assert.equal(await keyboardDate(), firstMonth, "Space must not advance behind onboarding");
+  assert.equal(await keyboardPage.locator("#onboarding-modal").isVisible(), true);
+  await keyboardPage.locator('[data-action="begin-plan"]').focus();
+  await keyboardPage.keyboard.press("Space");
+  assert.equal(await keyboardPage.locator("#onboarding-modal").isVisible(), false, "Space activates the tutorial button");
+  assert.equal(await keyboardPage.locator("#section-markets").evaluate(el => el.classList.contains("active")), true);
+  assert.equal(await keyboardDate(), firstMonth, "Tutorial completion must not advance the economy");
+  await keyboardPage.locator("#sound-toggle").focus();
+  await keyboardPage.keyboard.press("Space");
+  assert.equal(await keyboardPage.locator("#sound-toggle").getAttribute("aria-pressed"), "false", "Space activates sound toggle");
+  assert.equal(await keyboardDate(), firstMonth, "Sound toggle must not advance the economy");
+  const overviewButton = keyboardPage.locator('.section-tabs [data-tab-target="overview"]');
+  await overviewButton.focus();
+  await keyboardPage.keyboard.press("Space");
+  assert.equal(await keyboardPage.locator("#section-overview").evaluate(el => el.classList.contains("active")), true);
+  assert.equal(await keyboardDate(), firstMonth, "Keyboard navigation must not advance the economy");
+  await keyboardPage.evaluate(() => document.activeElement.blur());
+  await keyboardPage.keyboard.press("Shift+Space");
+  assert.equal(await keyboardDate(), firstMonth, "Modified Space preserves ordinary browser behavior");
+  await keyboardPage.keyboard.press("Space");
+  assert.equal(await keyboardDate(), "Aug 2026", "Bare Space advances one month from the game background");
+  await keyboardContext.close();
+
   const errors = [];
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -68,7 +102,15 @@ let browser;
       if (!await page.locator("#outcome-profit").textContent()) errors.push("project outcome has no net result");
       await page.screenshot({ path: path.join(outputDir, "outcome.png"), fullPage: false });
       outcomeAudited = true;
-      await page.locator('[data-action="dismiss-outcome"]').click();
+      const outcomeMonth = await page.locator("#date-label").textContent();
+      await page.evaluate(() => document.activeElement.blur());
+      await page.keyboard.press("Space");
+      assert.equal(await page.locator("#date-label").textContent(), outcomeMonth, "Space must not skip a project result");
+      assert.equal(await page.locator("#outcome-modal").isVisible(), true);
+      await page.locator('[data-action="dismiss-outcome"]').focus();
+      await page.keyboard.press("Space");
+      assert.equal(await page.locator("#outcome-modal").isVisible(), false, "Space activates the result dismissal button");
+      assert.equal(await page.locator("#date-label").textContent(), outcomeMonth);
       break;
     }
     if (await page.locator("#event-modal").isVisible()) {

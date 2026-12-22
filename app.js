@@ -835,9 +835,15 @@
     if (event.key === "Escape") {
       if (!$("#trade-modal").hidden) closeTrade();
     }
-    if (event.code === "Space" && !event.repeat && $("#start-modal").hidden && $("#trade-modal").hidden && $("#event-modal").hidden) {
-      event.preventDefault(); advance(1);
-    }
+    // Let native keyboard controls activate normally. The turn shortcut should
+    // only work from the game background, never while a dialog is open.
+    if (event.code !== "Space" || event.repeat || event.defaultPrevented ||
+        event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.target instanceof Element &&
+        event.target.closest("button, input, select, textarea, a[href], summary, [contenteditable], [role='button'], [role='slider']")) return;
+    if ($('[role="dialog"]:not([hidden])')) return;
+    event.preventDefault();
+    advance(1);
   });
 
   window.addEventListener("resize", () => {
