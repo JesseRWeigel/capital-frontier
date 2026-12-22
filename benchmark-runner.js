@@ -1,0 +1,121 @@
+"use strict";
+
+// Synchronous, trusted offline policies only. This code enforces transaction
+// attempts, not CPU/time/token limits or a sandbox for arbitrary model code.
+const E = require("./engine.js");
+const Data = require("./data.js");
+const { createBenchmarkSession } = require("./benchmark.js");
+
+const DEFAULT_ACTION_BUDGET = 4;
+const round = (value, places = 2) => Math.round((value + Number.EPSILON) * 10 ** places) / 10 ** places;
+const defaultCases = () => Object.keys(Data.SCENARIOS).flatMap(scenario =>
+  [5, 14, 42].map(seed => ({ scenario, seed })));
+const deny = message => JSON.stringify({ ok: false, message });
+const advanceAction = JSON.stringify({ name: "advanceMonth", args: [] });
+
+function isAdvance(input) {
+  if (typeof input !== "string" || input.length > 4096) return false;
+  try { return JSON.parse(input)?.name === "advanceMonth"; } catch { return false; }
+}
+
+function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET }) {
+  if (typeof policy !== "function") throw new TypeError("Expected a synchronous policy callback.");
+  if (!Number.isInteger(actionBudget) || actionBudget < 1 || actionBudget > 50) {
+    throw new RangeError("Action budget must be an integer from 1 through 50 per month.");
+  }
+  const session = createBenchmarkSession(scenario, seed);
+  const actions = { attempted: 0, consumed: 0, successful: 0, rejected: 0, overBudget: 0 };
+  let final = JSON.parse(session.observe());
+  let peak = final.netWorth;
+  let maxDollars = 0;
+  let maxFraction = 0;
+  let nonpositiveMonths = 0;
+
+  for (let month = 0; month < E.GAME_MONTHS; month++) {
+    let used = 0;
+    let active = true;
+    const context = Object.freeze({
+      observe() {
+        if (!active) throw new Error("Policy month has ended.");
+        return session.observe();
+      },
+      request(input) {
+        if (!active) throw new Error("Policy month has ended.");
+        actions.attempted++;
+        if (used >= actionBudget) {
+          actions.overBudget++;
+          return deny("Monthly action budget exhausted.");
+        }
+        used++;
+        actions.consumed++;
+        const result = isAdvance(input)
+          ? deny("Only the driver advances the benchmark clock.")
+          : session.step(input);
+        if (JSON.parse(result).ok) actions.successful++;
+        else actions.rejected++;
+        return result;
+      }
+    });
+    try {
+      const response = policy(context);
+      if (response && typeof response.then === "function") {
+        throw new TypeError("Benchmark policies must be synchronous.");
+      }
+    } finally {
+      // A retained callback must never affect a later month.
+      active = false;
+    }
+
+    if (!JSON.parse(session.step(advanceAction)).ok) throw new Error("Benchmark clock could not advance.");
+    final = JSON.parse(session.observe());
+    peak = Math.max(peak, final.netWorth);
+    maxDollars = Math.max(maxDollars, peak - final.netWorth);
+    if (peak > 0) maxFraction = Math.max(maxFraction, (peak - final.netWorth) / peak);
+    if (final.netWorth <= 0) nonpositiveMonths++;
+  }
+
+  return {
+    version: 1,
+    scenario,
+    seed, // Only returned to the trusted evaluator, never to the policy.
+    actionBudget,
+    actions,
+    terminal: JSON.parse(session.result()),
+    risk: {
+      monthEndRawNetWorthDrawdownDollars: round(maxDollars),
+      monthEndRawNetWorthDrawdownFraction: round(maxFraction, 8),
+      nonpositiveRawNetWorthMonths: nonpositiveMonths
+    },
+    endingVtiPrice: final.prices.vti
+  };
+}
+
+// Benchmark reference policies, not recommended financial strategies.
+function cashOnly() {}
+
+function monthlyBroadMarket(context) {
+  const observation = JSON.parse(context.observe());
+  const amount = Math.min(1000, Math.floor(observation.cash - 6 * observation.livingExpenses));
+  if (amount >= 100) context.request(JSON.stringify({ name: "buyAsset", args: ["vti", amount] }));
+}
+
+function runBaselines(cases = defaultCases(), actionBudget = DEFAULT_ACTION_BUDGET) {
+  if (!Array.isArray(cases) || cases.length === 0) throw new TypeError("At least one trial case is required.");
+  const seen = new Set();
+  const results = [];
+  for (const { scenario, seed } of cases) {
+    const key = JSON.stringify([scenario, seed]);
+    if (seen.has(key)) throw new Error("Duplicate baseline trial case.");
+    seen.add(key);
+    results.push({
+      scenario,
+      seed,
+      cashOnly: runTrial({ scenario, seed, actionBudget, policy: cashOnly }),
+      monthlyBroadMarket: runTrial({ scenario, seed, actionBudget, policy: monthlyBroadMarket })
+    });
+  }
+  return { version: 1, actionBudget, results };
+}
+
+if (require.main === module) process.stdout.write(JSON.stringify(runBaselines(), null, 2) + "\n");
+module.exports = { DEFAULT_ACTION_BUDGET, runTrial, runBaselines, cashOnly, monthlyBroadMarket };
