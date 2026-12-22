@@ -51,6 +51,9 @@ test("baseline policy comparison repeats complete paired trials on the same pric
     assert.equal(b.terminal.monthsElapsed, 240);
     assert.equal(a.terminal.initialNetWorth, b.terminal.initialNetWorth);
     assert.equal(a.endingVtiPrice, b.endingVtiPrice);
+    assert.match(a.marketPathSha256, /^[a-f0-9]{64}$/);
+    assert.equal(a.marketPathSha256, b.marketPathSha256);
+    assert.equal(a.terminal.marketModelVersion, 2);
     assert.equal(a.actions.attempted, 0);
     assert.ok(b.actions.successful > 0 && b.actions.successful <= 240);
     assert.equal(b.actions.rejected, 0);
@@ -92,4 +95,33 @@ test("invalid comparator configuration and asynchronous policies cannot produce 
   assert.throws(() => runBaselines([{ scenario: "bootstrap", seed: 5 }, { scenario: "bootstrap", seed: 5 }]), /Duplicate/);
   assert.throws(() => runTrial({ scenario: "bootstrap", seed: 42, policy: async () => {} }), /synchronous/);
   assert.throws(() => runTrial({ scenario: "bootstrap", seed: 42, policy: () => { throw Error("policy failed"); } }), /policy failed/);
+});
+
+
+test("market path fingerprint includes all public snapshots and remains independent of protection", () => {
+  const options = { scenario: "bootstrap", seed: 42 };
+  let boughtProtection = false;
+  const active = runTrial({ ...options, policy(ctx) {
+    const o = JSON.parse(ctx.observe());
+    if (o.monthsElapsed === 0) assert.equal(JSON.parse(ctx.request(action("buyAsset", "vti", 10000))).ok, true);
+    if (!boughtProtection && o.pendingEvent?.choices.some(choice => choice.id === "protect" && choice.cost <= o.cash)) {
+      assert.equal(JSON.parse(ctx.request(action("resolveEventChoice", "protect"))).ok, true);
+      boughtProtection = true;
+    }
+  }});
+  const passive = runTrial({ ...options, policy: cashOnly });
+  assert.equal(boughtProtection, true);
+  assert.equal(active.marketPathSha256, passive.marketPathSha256);
+  assert.notEqual(active.marketPathSha256, runTrial({ ...options, seed: 43, policy: cashOnly }).marketPathSha256);
+
+  // Independent reconstruction from the trusted session API's public fields.
+  const { createHash } = require("node:crypto");
+  const session = createBenchmarkSession(options.scenario, options.seed);
+  const snapshots = [];
+  for (let month = 0; month <= E.GAME_MONTHS; month++) {
+    const o = JSON.parse(session.observe());
+    snapshots.push(JSON.stringify([o.monthsElapsed, o.metrics, o.prices, o.modifiers, o.pendingEvent?.title ?? null]));
+    if (month < E.GAME_MONTHS) session.step(action("advanceMonth"));
+  }
+  assert.equal(passive.marketPathSha256, createHash("sha256").update(snapshots.join("\n") + "\n").digest("hex"));
 });

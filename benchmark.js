@@ -116,6 +116,7 @@ function createBenchmarkSession(scenarioId, seed) {
     return JSON.stringify({
       status: "complete",
       accountingVersion: 1,
+      marketModelVersion: 2,
       scenario: state.scenario,
       monthsElapsed: state.monthsElapsed,
       initialNetWorth,
