@@ -8,7 +8,7 @@ const step = (session, name, ...args) => JSON.parse(session.step(JSON.stringify(
 
 test("benchmark JSON session does not disclose seed or mutable engine state", () => {
   const session = createBenchmarkSession("bootstrap", 42);
-  assert.deepEqual(Object.keys(session).sort(), ["observe", "step"]);
+  assert.deepEqual(Object.keys(session).sort(), ["observe", "result", "step"]);
   assert.equal(Object.isFrozen(session), true);
   const before = session.observe();
   const observed = read(session);

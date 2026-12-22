@@ -110,7 +110,35 @@ execution or a guarantee that observations cannot reveal statistical clues to
 the PRNG. Drivers must isolate policies from engine files, choose held-out
 seeds, and impose equal action and compute budgets.
 
-Explicit handling of unresolved projects, derivatives and taxes at termination,
-and documented risk/liquidity measurements remain open. The game's
-existing score is not a measure of after-tax investment return. No results here
-establish a model ranking or ability to earn real-world money.
+For terminal comparisons, call `JSON.parse(trial.result())` after all 240
+months have advanced. Earlier calls return `status: "incomplete"` and the
+elapsed month count, not an eligible final score. An accounting-version-1
+complete report uses nominal, simulated dollars:
+
+- `rawNetWorth` retains the game's existing balance-sheet valuation.
+- `derivativeCloseoutProceeds` credits any open options at the current voluntary
+  close value (including remaining time value) and any futures at their remaining
+  positive margin. The simulated closeouts also book gains/losses, including
+  previous futures maintenance deposits as contributed capital rather than gains.
+- `accruedTaxBalance` sums still-unsettled balances, including the modeled
+  partial final year and derivative closeout gains/losses. Positive amounts are
+  owed; negative amounts are receivable refunds. The engine's tax rules and
+  deductions are used as-is, without inventing new tax law or charging taxes on
+  unrealized gains in unsold non-derivative property, securities or businesses.
+- `terminalNetWorth` is the ordinary marked balance sheet after hypothetical
+  derivative closeout, minus accrued tax. `terminalCash` is cash after those
+  same adjustments; it is not full liquidation proceeds and does not subtract
+  the principal of non-cash debt again.
+- `unresolvedProjects` reports count and committed capital but credits zero:
+  projects cannot be sold before resolution, so neither expected payouts nor
+  post-horizon RNG draws are scored. The driver must not advance the economy
+  beyond the horizon to pick up lucky outcomes.
+- Starting net worth, insolvency count and margin-call count are also reported
+  to aid interpretation. Use the same starting scenario/seed set for comparisons.
+
+The report is repeatable and does not change the actual session or its final
+observation. It is a terminal accounting convention, not a complete
+liquidation, a risk-adjusted return metric, or a real investment performance
+measure. Equal action and compute budgets and comprehensive drawdown/liquidity
+measurements remain tasks for the benchmark driver. No results here establish a
+model ranking or ability to earn real-world money.
