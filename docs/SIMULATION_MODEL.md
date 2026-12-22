@@ -68,3 +68,24 @@ Knowledge and reputation can improve success odds within capped limits. Project 
 ## Limitations
 
 The future technology events are plausible scenarios, not predictions. Bankruptcy, taxes, securities, derivatives, mortgages, and business operations are simplified substantially. The game should not be used to make real financial decisions.
+
+## Benchmark mode (experimental engine API)
+
+The Node engine exposes `createBenchmarkGame(scenarioId, seed)` with an explicit
+starting scenario and unsigned 32-bit seed. It uses the same simulation and
+legal action methods as the browser game. It separates macro, public-market
+and event random draws from operating-business, property and venture-project
+draws. Thus owning an extra business does not silently change the market shocks
+or event schedule in a paired run. Ordinary `createGame` campaigns and old
+saves retain their original random trajectories.
+
+Compare policies on identical sets of scenarios and seeds, including losses.
+There are important limitations: private operating risks still share a stream,
+and the existing event-protection mechanic can modify public prices at the
+player level even with identical exogenous shocks. Consequently this is only a
+reproducibility primitive, not a finalized common-market-price benchmark.
+A benchmark also needs an observation/action boundary with no seed or future
+state leakage, explicit handling of unresolved projects, derivatives and taxes
+at termination, and documented risk/liquidity measurements. The game's
+existing score is not a measure of after-tax investment return. No results here
+establish a model ranking or ability to earn real-world money.
