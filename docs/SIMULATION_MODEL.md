@@ -84,8 +84,33 @@ There are important limitations: private operating risks still share a stream,
 and the existing event-protection mechanic can modify public prices at the
 player level even with identical exogenous shocks. Consequently this is only a
 reproducibility primitive, not a finalized common-market-price benchmark.
-A benchmark also needs an observation/action boundary with no seed or future
-state leakage, explicit handling of unresolved projects, derivatives and taxes
-at termination, and documented risk/liquidity measurements. The game's
+The Node-only `benchmark.js` module exposes
+`createBenchmarkSession(scenarioId, seed)` for a trusted driver. For example:
+
+```js
+const { createBenchmarkSession } = require("./benchmark.js");
+const trial = createBenchmarkSession("bootstrap", 42); // driver-only seed
+const observation = JSON.parse(trial.observe());
+const result = JSON.parse(trial.step(JSON.stringify({
+  name: "buyAsset", args: ["vti", 5000]
+})));
+```
+
+Pass policies the serialized observation, not the session object, seed, or raw
+engine state. The session returns detached JSON, only exposes enumerated
+observation fields, rejects unknown actions and wrong argument types without
+changing the simulation, and prevents actions after the twentieth year. The
+allowed action names and positional arguments mirror the engine's transaction,
+event, deal, bankruptcy and month-advance functions. Monetary amounts must be
+positive finite JSON numbers (or `"all"` for selling an asset), identifiers
+are strings, and business reinvestment rates are numbers between 0 and 0.5.
+The return values are JSON with `ok` and `message`; get the next observation
+via `observe()`. This is a driver boundary, not a sandbox for arbitrary code
+execution or a guarantee that observations cannot reveal statistical clues to
+the PRNG. Drivers must isolate policies from engine files, choose held-out
+seeds, and impose equal action and compute budgets.
+
+Explicit handling of unresolved projects, derivatives and taxes at termination,
+and documented risk/liquidity measurements remain open. The game's
 existing score is not a measure of after-tax investment return. No results here
 establish a model ranking or ability to earn real-world money.
