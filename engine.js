@@ -34,14 +34,17 @@
     return JSON.parse(JSON.stringify(value));
   }
 
-  function random(state) {
-    state.seed = (Math.imul(state.seed, 1664525) + 1013904223) >>> 0;
-    return state.seed / 4294967296;
+  function random(state, market = false) {
+    // Ordinary campaigns retain their original single random stream. Opt-in
+    // benchmark campaigns isolate exogenous draws from owned-asset operations.
+    const field = market && state.benchmarkMarketSeed !== undefined ? "benchmarkMarketSeed" : "seed";
+    state[field] = (Math.imul(state[field], 1664525) + 1013904223) >>> 0;
+    return state[field] / 4294967296;
   }
 
-  function normal(state) {
-    const u = Math.max(random(state), 1e-9);
-    const v = Math.max(random(state), 1e-9);
+  function normal(state, market = false) {
+    const u = Math.max(random(state, market), 1e-9);
+    const v = Math.max(random(state, market), 1e-9);
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   }
 
@@ -182,6 +185,18 @@
 
     log(state, "system", "Your capital journey begins", scenario.description);
     addLesson(state, "optionality", "Your opening cash is both runway and opportunity capital.");
+    return state;
+  }
+
+  function createBenchmarkGame(scenarioId, seed) {
+    if (!Object.prototype.hasOwnProperty.call(Data.SCENARIOS, scenarioId)) {
+      throw new Error("Unknown benchmark scenario.");
+    }
+    if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
+      throw new Error("Benchmark seed must be a uint32 integer.");
+    }
+    const state = createGame(scenarioId, seed);
+    state.benchmarkMarketSeed = (seed ^ 0x9e3779b9) >>> 0;
     return state;
   }
 
@@ -709,25 +724,25 @@
     state.metrics.priorFedRate = state.metrics.fedRate;
     const demand = state.metrics.creditImpulse * 0.15;
     state.metrics.realGrowth = clamp(
-      state.metrics.realGrowth + (1.8 - state.metrics.realGrowth) * 0.08 + demand + normal(state) * 0.22,
+      state.metrics.realGrowth + (1.8 - state.metrics.realGrowth) * 0.08 + demand + normal(state, true) * 0.22,
       -4.5, 6.5
     );
     state.metrics.inflation = clamp(
-      state.metrics.inflation + (2.1 - state.metrics.inflation) * 0.055 + Math.max(0, state.metrics.realGrowth - 3) * 0.025 + normal(state) * 0.09,
+      state.metrics.inflation + (2.1 - state.metrics.inflation) * 0.055 + Math.max(0, state.metrics.realGrowth - 3) * 0.025 + normal(state, true) * 0.09,
       -0.8, 9.5
     );
     state.metrics.unemployment = clamp(
-      state.metrics.unemployment + (4.5 - state.metrics.unemployment) * 0.07 - (state.metrics.realGrowth - 1.8) * 0.045 + normal(state) * 0.06,
+      state.metrics.unemployment + (4.5 - state.metrics.unemployment) * 0.07 - (state.metrics.realGrowth - 1.8) * 0.045 + normal(state, true) * 0.06,
       2.6, 12.5
     );
     if (state.month % 3 === 0) {
       const desired = clamp(2.5 + (state.metrics.inflation - 2) * 0.65 + (state.metrics.realGrowth - 2) * 0.18, 0.1, 9.5);
       state.metrics.fedRate = clamp(state.metrics.fedRate + clamp(desired - state.metrics.fedRate, -0.5, 0.5), 0.1, 9.5);
     }
-    state.metrics.yield10 = clamp(state.metrics.fedRate * 0.55 + 2.15 + state.metrics.inflation * 0.12 + normal(state) * 0.08, 1.1, 10.5);
-    state.metrics.riskAppetite = clamp(state.metrics.riskAppetite * 0.72 + (state.metrics.realGrowth - 1.5) * 0.025 + normal(state) * 0.045, -0.45, 0.45);
-    state.metrics.creditImpulse = clamp(state.metrics.creditImpulse * 0.75 - (state.metrics.fedRate - 3) * 0.02 + normal(state) * 0.035, -0.4, 0.4);
-    state.metrics.moneyGrowth = clamp(4.2 + state.metrics.creditImpulse * 5 + normal(state) * 0.25, -1, 12);
+    state.metrics.yield10 = clamp(state.metrics.fedRate * 0.55 + 2.15 + state.metrics.inflation * 0.12 + normal(state, true) * 0.08, 1.1, 10.5);
+    state.metrics.riskAppetite = clamp(state.metrics.riskAppetite * 0.72 + (state.metrics.realGrowth - 1.5) * 0.025 + normal(state, true) * 0.045, -0.45, 0.45);
+    state.metrics.creditImpulse = clamp(state.metrics.creditImpulse * 0.75 - (state.metrics.fedRate - 3) * 0.02 + normal(state, true) * 0.035, -0.4, 0.4);
+    state.metrics.moneyGrowth = clamp(4.2 + state.metrics.creditImpulse * 5 + normal(state, true) * 0.25, -1, 12);
 
     if (state.modifiers.months > 0) {
       state.modifiers.months -= 1;
@@ -751,7 +766,7 @@
       const inflation = ((state.metrics.inflation - 2.1) / 100) * (asset.inflationBeta || 0);
       const rateMove = (deltaRate / 100) * (asset.rateBeta || 0);
       const sentiment = state.metrics.riskAppetite * asset.vol * 0.04;
-      const shock = normal(state) * asset.vol / Math.sqrt(12);
+      const shock = normal(state, true) * asset.vol / Math.sqrt(12);
       let annualDrift = asset.drift + macro + inflation + trend;
       if (asset.id === "tbill") annualDrift = Math.max(0.002, (state.metrics.fedRate - 0.2) / 100);
       let monthlyReturn = annualDrift / 12 + rateMove + sentiment + shock;
@@ -1026,11 +1041,11 @@
       event.year === state.year && event.month === state.month && !state.seenEvents.includes(event.id)
     );
     let event = scheduled;
-    if (!event && state.monthsElapsed > 3 && random(state) < 0.045) {
+    if (!event && state.monthsElapsed > 3 && random(state, true) < 0.045) {
       const eligible = Data.RANDOM_EVENTS.filter((candidate) => randomEventEligible(state, candidate));
       if (eligible.length) {
-        const randomEvent = eligible[Math.floor(random(state) * eligible.length)];
-        event = { ...randomEvent, id: uid(state, "random-event"), lesson: Data.PRINCIPLES[Math.floor(random(state) * Data.PRINCIPLES.length)].text };
+        const randomEvent = eligible[Math.floor(random(state, true) * eligible.length)];
+        event = { ...randomEvent, id: uid(state, "random-event"), lesson: Data.PRINCIPLES[Math.floor(random(state, true) * Data.PRINCIPLES.length)].text };
       }
     }
     if (!event) return;
@@ -1249,7 +1264,7 @@
 
   return {
     VERSION, START_YEAR, START_MONTH, GAME_MONTHS, MONTHS,
-    createGame, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
+    createGame, createBenchmarkGame, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
     businessValue, propertyEquity, loanBalance, allocation, marginStatus, score,
     opportunitySignals, calculateTax, progressiveTax, amortizedPayment,
     buyAsset, sellAsset, buyBusiness, upgradeBusiness, sellBusiness, setReinvestment,
