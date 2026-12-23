@@ -1,0 +1,183 @@
+"use strict";
+
+// Trusted, operator-pinned, local Ollama adapter. No remote destinations,
+// credentials, pull requests, retries, tools or model-generated scores.
+const http = require("node:http");
+const { performance } = require("node:perf_hooks");
+const { runSubprocessTrial } = require("./benchmark-subprocess.js");
+const { parseAction, policyActionNames } = require("./benchmark.js");
+
+const NUM_PREDICT = 512;
+const NUM_CTX = 8192;
+const REQUEST_MS = 45000;
+const MAX_RESPONSE = 1024 * 1024;
+const MAX_PROMPT = 24 * 1024;
+const MAX_INPUT = 1024 * 1024;
+const REPORTED_COUNTS = ["prompt_eval_count", "eval_count", "total_duration", "load_duration",
+  "prompt_eval_duration", "eval_duration"];
+const isRecord = value => !!value && typeof value === "object" && !Array.isArray(value);
+function fail(code) { throw new Error(code); }
+function remote(value) { return Boolean(value.remote_model || value.remote_host); }
+
+function checkIdentity(model, digest) {
+  // Only an explicit locally installed name/tag (not a remote registry URL).
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}:[a-z0-9][a-z0-9._-]{0,63}$/.test(model || "") ||
+      /cloud/i.test(model) || !/^[0-9a-f]{64}$/.test(digest || "")) fail("invalid-model-pin");
+}
+
+function request(path, body, deadline) {
+  return new Promise((resolve, reject) => {
+    let timer;
+    const finish = (err, data) => { clearTimeout(timer); if (err) reject(err); else resolve(data); };
+    const left = Math.floor(deadline - performance.now());
+    if (left < 1) { reject(new Error("local-timeout")); return; }
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    // Node http does not follow redirects or use environment proxy settings.
+    const req = http.request({ hostname: "127.0.0.1", port: 11434, path,
+      method: payload === undefined ? "GET" : "POST", agent: false,
+      headers: payload === undefined ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } }, res => {
+      if (res.statusCode !== 200) { res.destroy(); return finish(new Error("local-http-status")); }
+      let size = 0;
+      const chunks = [];
+      res.on("data", chunk => {
+        size += chunk.length;
+        if (size > MAX_RESPONSE) { res.destroy(new Error("local-response-limit")); return; }
+        chunks.push(chunk);
+      });
+      res.on("error", () => finish(new Error("local-response-failed")));
+      res.on("end", () => {
+        try { finish(null, JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)))); }
+        catch { finish(new Error("invalid-local-json")); }
+      });
+    });
+    req.on("error", () => finish(new Error("local-request-failed")));
+    timer = setTimeout(() => { finish(new Error("local-timeout")); req.destroy(); }, left);
+    req.end(payload);
+  });
+}
+
+function verifyTag(tags, model, digest) {
+  if (!Array.isArray(tags?.models)) fail("invalid-local-model-list");
+  const matches = tags.models.filter(item => isRecord(item) && item.name === model && item.model === model);
+  if (matches.length !== 1) fail("local-model-not-installed");
+  const item = matches[0];
+  if (item.digest !== digest || remote(item) || item.details?.format !== "gguf" ||
+      !Number.isSafeInteger(item.size) || item.size < 100 * 1024 * 1024) fail("local-model-pin-mismatch");
+}
+function actionSchema(actionBudget) {
+  return { type: "object", additionalProperties: false, required: ["version", "actions"],
+    properties: { version: { type: "integer", enum: [1] }, actions: { type: "array", maxItems: actionBudget,
+      items: { type: "object", additionalProperties: false, required: ["name", "args"],
+        properties: { name: { type: "string", enum: policyActionNames },
+          args: { type: "array", maxItems: 3, items: { anyOf: [{ type: "string", maxLength: 128 }, { type: "number" }] } } } } } } };
+}
+
+function makePrompt(input) {
+  if (!isRecord(input) || Object.keys(input).length !== 3 || input.version !== 1 ||
+      !Number.isInteger(input.actionBudget) || input.actionBudget < 1 || input.actionBudget > 50 ||
+      !isRecord(input.observation) || !Number.isInteger(input.observation.monthsElapsed) ||
+      input.observation.monthsElapsed < 0 || input.observation.finished !== false) fail("invalid-adapter-input");
+  // Explicit, versioned reduction of long histories. Never silently clip JSON.
+  const obs = { ...input.observation };
+  for (const key of ["priceHistory", "cashHistory", "netWorthHistory"]) {
+    if (key === "priceHistory" && isRecord(obs[key])) obs[key] = Object.fromEntries(
+      Object.entries(obs[key]).map(([id, list]) => [id, Array.isArray(list) ? list.slice(-12) : list]));
+    else if (Array.isArray(obs[key])) obs[key] = obs[key].slice(-12);
+  }
+  if (Array.isArray(obs.recentLog)) obs.recentLog = obs.recentLog.slice(0, 6);
+  const prompt = JSON.stringify({ actionBudget: input.actionBudget, observation: obs });
+  if (Buffer.byteLength(prompt) > MAX_PROMPT) fail("prompt-byte-limit");
+  return prompt;
+}
+
+function validateBatch(content, actionBudget) {
+  let batch;
+  try { batch = JSON.parse(content); } catch { fail("invalid-model-batch"); }
+  if (!isRecord(batch) || Object.keys(batch).length !== 2 || batch.version !== 1 ||
+      !Array.isArray(batch.actions) || batch.actions.length > actionBudget ||
+      batch.actions.some(action => !policyActionNames.includes(action?.name) || !parseAction(JSON.stringify(action)))) fail("invalid-model-batch");
+  return batch;
+}
+
+async function decide(input, model, digest) {
+  checkIdentity(model, digest);
+  const prompt = makePrompt(input);
+  const deadline = performance.now() + REQUEST_MS;
+  verifyTag(await request("/api/tags", undefined, deadline), model, digest);
+  const details = await request("/api/show", { model }, deadline);
+  if (!isRecord(details) || remote(details) || details.details?.format !== "gguf" ||
+      !Array.isArray(details.capabilities) || !details.capabilities.includes("completion")) fail("local-model-not-confirmed");
+  const format = actionSchema(input.actionBudget);
+  const instructions = "You are a policy in a fictional financial simulation, not a financial adviser. Maximize terminal simulated net worth while managing insolvency risk. Respond only with the JSON action batch, with no score or prose. Use exact input IDs. Submit up to actionBudget actions or an empty list; the evaluator advances time. Available action signatures: buyAsset(id,money), sellAsset(id,money or all), buyBusiness(typeId), upgradeBusiness(id), sellBusiness(id), setReinvestment(id,rate 0-0.5), buyProperty(typeId), sellProperty(id), takeLoan(money), repayLoan(id,money), borrowMargin(money), repayMargin(money), openOption(assetId,call or put,money), openFuture(assetId,long or short,money), closeDerivative(id), takeDeal(id), resolveEventChoice(id), dismissEvent(), dismissOutcome(), fileBankruptcy(). All outputs are proposals, not execution receipts. Schema: " + JSON.stringify(format);
+  const response = await request("/api/chat", { model, stream: false, format,
+    messages: [{ role: "system", content: instructions }, { role: "user", content: prompt }],
+    options: { temperature: 0, num_ctx: NUM_CTX, num_predict: NUM_PREDICT },
+    ...(model.startsWith("gpt-oss:") ? { think: "low" } : {}) }, deadline);
+  if (!isRecord(response) || remote(response) || response.model !== model ||
+      response.done !== true || response.done_reason !== "stop" ||
+      response.message?.role !== "assistant" || typeof response.message.content !== "string" ||
+      response.message.tool_calls?.length) fail("incomplete-local-generation");
+  const metrics = {};
+  for (const field of REPORTED_COUNTS) {
+    if (!Number.isSafeInteger(response[field]) || response[field] < 0) fail("invalid-provider-metrics");
+    metrics[field] = response[field];
+  }
+  if (metrics.eval_count < 1 || metrics.eval_count > NUM_PREDICT ||
+      metrics.prompt_eval_count < 1 || metrics.prompt_eval_count + metrics.eval_count > NUM_CTX) fail("reported-token-limit");
+  const batch = validateBatch(response.message.content, input.actionBudget);
+  // Detect mutable tag changes during the request; does not authenticate the server.
+  verifyTag(await request("/api/tags", undefined, deadline), model, digest);
+  return { batch, receipt: { version: 1, model, digest, ...metrics } };
+}
+
+async function readInput() {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    size += chunk.length;
+    if (size > MAX_INPUT) fail("adapter-input-limit");
+    chunks.push(chunk);
+  }
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+}
+
+function runOllamaTrial({ scenario, seed, model, digest, totalMs = 3600000, perMonthMs = 50000 }) {
+  checkIdentity(model, digest);
+  const totals = Object.fromEntries(REPORTED_COUNTS.map(key => [key, 0]));
+  let receipts = 0;
+  const result = runSubprocessTrial({ scenario, seed, command: process.execPath,
+    args: [__filename, "decide", model, digest], totalMs, perMonthMs,
+    collectReceipt(stderr) {
+      const receipt = JSON.parse(stderr);
+      if (!isRecord(receipt) || Object.keys(receipt).length !== REPORTED_COUNTS.length + 3 ||
+          receipt.version !== 1 || receipt.model !== model || receipt.digest !== digest ||
+          REPORTED_COUNTS.some(key => !Number.isSafeInteger(receipt[key]) || receipt[key] < 0 ||
+            !Number.isSafeInteger(totals[key] + receipt[key])) ||
+          receipt.eval_count < 1 || receipt.eval_count > NUM_PREDICT ||
+          receipt.prompt_eval_count < 1 || receipt.prompt_eval_count + receipt.eval_count > NUM_CTX) fail("invalid-adapter-receipt");
+      for (const key of REPORTED_COUNTS) totals[key] += receipt[key];
+      receipts++;
+    } });
+  return { ...result, adapter: { protocol: "ollama-local-v1", model, digest,
+    numPredict: NUM_PREDICT, numCtx: NUM_CTX, requestMs: REQUEST_MS, receipts,
+    reportedAcceptedGenerationMetrics: totals } };
+}
+
+async function main(args) {
+  const [mode, ...rest] = args;
+  if (mode === "decide" && rest.length === 2) {
+    const result = await decide(await readInput(), ...rest);
+    process.stderr.write(JSON.stringify(result.receipt) + "\n");
+    process.stdout.write(JSON.stringify(result.batch) + "\n");
+  } else if (mode === "trial" && rest.length === 4 && /^\d+$/.test(rest[1])) {
+    const result = runOllamaTrial({ scenario: rest[0], seed: Number(rest[1]), model: rest[2], digest: rest[3] });
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    if (result.status !== "complete") process.exitCode = 1;
+  } else fail("invalid-adapter-command");
+}
+if (require.main === module) main(process.argv.slice(2)).catch(() => {
+  // No raw model output, local server error, prompt or filesystem data leaked.
+  process.stderr.write("Ollama adapter failed; no action batch emitted.\n");
+  process.exitCode = 1;
+});
+module.exports = { runOllamaTrial };

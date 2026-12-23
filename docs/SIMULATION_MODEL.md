@@ -289,3 +289,46 @@ independently, and failed/incomplete requests are excluded from the fingerprint.
 Treat invalid trials separately from legitimate zero or poor results. The
 public example is a regression control; a held-out scenario commitment and
 actual model evaluation remain separate work.
+
+### Local Ollama policy adapter (experimental)
+
+For a trusted, already-running Ollama daemon on this computer, the
+Node-only adapter connects to exactly `127.0.0.1:11434`. It never pulls a
+model, opens a remote URL, passes credentials, or follows redirects. Select
+an installed local GGUF completion model and its exact 64-character digest
+from the daemon's read-only `GET /api/tags` response. For example:
+
+```sh
+curl http://127.0.0.1:11434/api/tags
+node benchmark-ollama.js trial bootstrap 42 gpt-oss:20b <digest>
+```
+
+Replace `<digest>` with the installed model's digest (no angle brackets).
+Keep the daemon and installed model unchanged throughout a trial and disable
+cloud inference in Ollama. The adapter requires matching model/tag and digest
+before and after every generation, a local GGUF model in the list and show
+response, and rejects remote metadata. This is operator trust in the local
+daemon, not independent verification of its execution, filesystem or network.
+Do not point this at a proxy.
+
+The model receives the allowed observation with the last 12 history points
+and first six recent logs, plus the legal action signatures. Inputs exceeding
+24 KiB after that projection are rejected, not silently cropped. Ollama is
+asked for one structured JSON batch, temperature 0, 8,192 context tokens
+and 512 generated tokens. The adapter does not execute tools or accept a
+model-declared score, clock advance, malformed action or overlong batch.
+It rejects incomplete generations, absent metrics and reported context or
+generation overruns. Provider token counts and timings are reported by the
+local daemon; they are not independent tokenization or GPU measurements.
+Context truncation and daemon-side computation after a client timeout cannot
+be ruled out. The adapter bounds each request sequence to 45 seconds,
+each direct child to 50 seconds, and the full trial to one hour.
+A trial can therefore fail rather than silently extend its budget.
+
+The result contains the ordinary scorer's status and, only on successful
+completion, its independently computed terminal results. The
+`reportedAcceptedGenerationMetrics` totals count valid receipts only:
+failed, timed-out and rejected generations may have consumed additional
+compute not represented by those totals. Public seed 42 is for regression,
+not a held-out model comparison. A successful HTTP mock test demonstrates
+the protocol, not an actual model run or evidence of market profitability.

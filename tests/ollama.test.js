@@ -1,0 +1,86 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { spawn, spawnSync } = require("node:child_process");
+const { once } = require("node:events");
+const { join } = require("node:path");
+const { createBenchmarkSession } = require("../benchmark.js");
+const { runTrial } = require("../benchmark-runner.js");
+const { runOllamaTrial } = require("../benchmark-ollama.js");
+const adapter = join(__dirname, "..", "benchmark-ollama.js");
+const fixture = join(__dirname, "fixtures", "ollama-http.cjs");
+const model = "gpt-oss:20b", digest = "a".repeat(64);
+const observation = JSON.parse(createBenchmarkSession("bootstrap", 42).observe());
+const input = JSON.stringify({ version: 1, actionBudget: 4, observation });
+async function withServer(mode, cb) {
+  const child = spawn(process.execPath, [fixture, mode], { stdio: ["ignore", "pipe", "ignore"] });
+  const closed = once(child, "close");
+  try {
+    const ready = await Promise.race([once(child.stdout, "data"), closed.then(() => [])]);
+    assert.equal(ready[0]?.toString(), "ready\n", "mock must own localhost port; never test against another daemon");
+    return await cb();
+  } finally { child.kill(); await closed; }
+}
+function decide(modelName = model, modelDigest = digest) {
+  return spawnSync(process.execPath, [adapter, "decide", modelName, modelDigest], { input, encoding: "utf8", timeout: 5000 });
+}
+test("actual localhost HTTP decision CLI emits strict action batch and provider receipt", async () => {
+  await withServer("ok", () => {
+    const result = decide();
+    assert.equal(result.status, 0);
+    assert.deepEqual(JSON.parse(result.stdout), { version: 1, actions: [{ name: "buyAsset", args: ["vti", 100] }] });
+    assert.deepEqual(JSON.parse(result.stderr), { version: 1, model, digest, prompt_eval_count: 800, eval_count: 17,
+      total_duration: 8000, load_duration: 1000, prompt_eval_duration: 2000, eval_duration: 3000 });
+  });
+});
+test("local model pin, remote metadata, HTTP errors and invalid output fail closed", async () => {
+  for (const mode of ["changed", "remote-tags", "remote-show", "redirect", "huge", "score", "illegal", "many", "truncated", "tokens"]) {
+    await withServer(mode, () => {
+      const result = decide();
+      assert.equal(result.status, 1, mode);
+      assert.equal(result.stdout, "", mode);
+    });
+  }
+  for (const name of ["gpt-oss:cloud", "https://remote/model", "gpt-oss"]) {
+    assert.equal(decide(name).status, 1);
+  }
+  assert.equal(decide(model, "wrong").status, 1);
+});
+test("trial CLI rejects late HTTP model output without score, retaining only prior accepted metrics", async () => {
+  await withServer("late", () => {
+    const result = spawnSync(process.execPath, [adapter, "trial", "bootstrap", "42", model, digest], { encoding: "utf8", timeout: 10000 });
+    assert.equal(result.status, 1);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.status, "invalid");
+    assert.equal(report.monthsCompleted, 1);
+    assert.equal(report.compute.policyInvocations, 2);
+    assert.equal(report.adapter.receipts, 1);
+    assert.equal(report.adapter.reportedAcceptedGenerationMetrics.eval_count, 17);
+    assert.ok(!Object.hasOwn(report, "trial"));
+  });
+});
+test("hung local HTTP generation is killed by the evaluator budget without a score", async () => {
+  await withServer("hang", () => {
+    const report = runOllamaTrial({ scenario: "bootstrap", seed: 42, model, digest, perMonthMs: 500, totalMs: 1000 });
+    assert.equal(report.status, "invalid");
+    assert.equal(report.failure.kind, "timeout");
+    assert.equal(report.adapter.receipts, 0);
+    assert.ok(!Object.hasOwn(report, "trial"));
+  });
+});
+test("full 240-month model-adapter trial through real mock HTTP preserves bounded evaluator score", async () => {
+  await withServer("ok", () => {
+    const result = runOllamaTrial({ scenario: "bootstrap", seed: 42, model, digest, totalMs: 120000 });
+    assert.equal(result.status, "complete", JSON.stringify(result));
+    assert.equal(result.monthsCompleted, 240);
+    assert.equal(result.adapter.receipts, 240);
+    assert.equal(result.adapter.reportedAcceptedGenerationMetrics.eval_count, 17 * 240);
+    assert.equal(result.adapter.reportedAcceptedGenerationMetrics.prompt_eval_count, 800 * 240);
+    assert.equal(result.compute.policyInvocations, 240);
+    const expected = runTrial({ scenario: "bootstrap", seed: 42, policy(context) {
+      if (JSON.parse(context.observe()).monthsElapsed === 0) context.request(JSON.stringify({ name: "buyAsset", args: ["vti", 100] }));
+    } });
+    assert.deepEqual(result.trial, expected);
+    assert.equal(result.trial.actions.successful, 1);
+  });
+});
