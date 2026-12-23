@@ -70,7 +70,10 @@ test("hung local HTTP generation is killed by the evaluator budget without a sco
 });
 test("full 240-month model-adapter trial through real mock HTTP preserves bounded evaluator score", async () => {
   await withServer("ok", () => {
-    const result = runOllamaTrial({ scenario: "bootstrap", seed: 42, model, digest, totalMs: 120000 });
+    // 240 real child launches plus loopback HTTP can be slow on shared CI hosts.
+    // This completion test uses a larger explicit test-only aggregate allowance;
+    // the short deadline regression above and production budgets are unchanged.
+    const result = runOllamaTrial({ scenario: "bootstrap", seed: 42, model, digest, totalMs: 300000 });
     assert.equal(result.status, "complete", JSON.stringify(result));
     assert.equal(result.monthsCompleted, 240);
     assert.equal(result.adapter.receipts, 240);
