@@ -22,7 +22,7 @@ class PolicyFailure extends Error {
 
 function runSubprocessTrial({
   scenario, seed, command, args = [], actionBudget = DEFAULT_ACTION_BUDGET,
-  perMonthMs = DEFAULT_PER_MONTH_MS, totalMs = DEFAULT_TOTAL_MS
+  perMonthMs = DEFAULT_PER_MONTH_MS, totalMs = DEFAULT_TOTAL_MS, collectReceipt
 }) {
   if (typeof command !== "string" || !command || !Array.isArray(args) ||
       args.some(arg => typeof arg !== "string")) {
@@ -35,6 +35,9 @@ function runSubprocessTrial({
 
   // Do not forward credentials from the evaluator's environment. The operator
   // must arrange any explicitly authorized provider access separately.
+  if (collectReceipt !== undefined && typeof collectReceipt !== "function") {
+    throw new TypeError("Expected a trusted receipt callback.");
+  }
   const env = {};
   for (const key of ["PATH", "LANG", "LC_ALL", "SystemRoot", "WINDIR"]) {
     if (process.env[key] !== undefined) env[key] = process.env[key];
@@ -100,6 +103,10 @@ function runSubprocessTrial({
         // No partial execution or truncation of a protocol-level overrun.
         if (batch.actions.length > actionBudget) throw new PolicyFailure("action-budget", month);
 
+        if (collectReceipt) {
+          try { collectReceipt(new TextDecoder("utf-8", { fatal: true }).decode(response.stderr)); }
+          catch { throw new PolicyFailure("invalid-adapter-receipt", month); }
+        }
         const outcomes = batch.actions.map(action => context.request(JSON.stringify(action)));
         // Fingerprint accepted batches and evaluator-observed outcomes, but do
         // not persist observations, stdout/stderr, or any child error text.

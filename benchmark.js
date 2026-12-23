@@ -141,4 +141,5 @@ function createBenchmarkSession(scenarioId, seed) {
   return Object.freeze({ observe, step, result });
 }
 
-module.exports = { createBenchmarkSession };
+const policyActionNames = Object.freeze(Object.keys(schemas).filter(name => name !== "advanceMonth"));
+module.exports = { createBenchmarkSession, parseAction, policyActionNames };
