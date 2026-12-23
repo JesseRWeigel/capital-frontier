@@ -22,7 +22,7 @@ class PolicyFailure extends Error {
 
 function runSubprocessTrial({
   scenario, seed, command, args = [], actionBudget = DEFAULT_ACTION_BUDGET,
-  perMonthMs = DEFAULT_PER_MONTH_MS, totalMs = DEFAULT_TOTAL_MS, collectReceipt
+  perMonthMs = DEFAULT_PER_MONTH_MS, totalMs = DEFAULT_TOTAL_MS, collectReceipt, collectFailure
 }) {
   if (typeof command !== "string" || !command || !Array.isArray(args) ||
       args.some(arg => typeof arg !== "string")) {
@@ -37,6 +37,9 @@ function runSubprocessTrial({
   // must arrange any explicitly authorized provider access separately.
   if (collectReceipt !== undefined && typeof collectReceipt !== "function") {
     throw new TypeError("Expected a trusted receipt callback.");
+  }
+  if (collectFailure !== undefined && typeof collectFailure !== "function") {
+    throw new TypeError("Expected a trusted diagnostic callback.");
   }
   const env = {};
   for (const key of ["PATH", "LANG", "LC_ALL", "SystemRoot", "WINDIR"]) {
@@ -87,7 +90,17 @@ function runSubprocessTrial({
         }
         if (response.error?.code === "ENOBUFS") throw new PolicyFailure("output-limit", month);
         if (response.error) throw new PolicyFailure("child-start", month);
-        if (response.status !== 0 || response.signal) throw new PolicyFailure("child-exit", month);
+        if (response.status !== 0 || response.signal) {
+          // Diagnostics are optional, bounded and parsed by the trusted
+          // adapter. Never copy stderr into the generic report and never
+          // allow diagnostics to rescue a failed child or count its metrics.
+          if (collectFailure && response.status === 1 && !response.signal &&
+              response.stdout.length === 0 && response.stderr.length <= MAX_OUTPUT_BYTES) {
+            try { collectFailure(new TextDecoder("utf-8", { fatal: true }).decode(response.stderr)); }
+            catch { /* Unrecognized diagnostics leave the generic failure unchanged. */ }
+          }
+          throw new PolicyFailure("child-exit", month);
+        }
         if (remaining() < 0) throw new PolicyFailure("total-budget", month);
         if (response.stdout.length > MAX_OUTPUT_BYTES || response.stderr.length > MAX_OUTPUT_BYTES) {
           throw new PolicyFailure("output-limit", month);

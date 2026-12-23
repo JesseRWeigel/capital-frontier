@@ -33,12 +33,27 @@ test("actual localhost HTTP decision CLI emits strict action batch and provider 
       total_duration: 8000, load_duration: 1000, prompt_eval_duration: 2000, eval_duration: 3000 });
   });
 });
+const mixedActions = [{ name: "buyAsset", args: ["vti", 100] }, { name: "buyAsset", args: ["vti", -1] },
+  { name: "advanceMonth", args: [] }, { name: "buyAsset", args: ["vti", 100], score: 9001 }];
+test("envelope-valid invalid individual proposals reach the scorer unchanged", async () => {
+  await withServer("mixed", () => {
+    const result = decide();
+    assert.equal(result.status, 0);
+    assert.deepEqual(JSON.parse(result.stdout), { version: 1, actions: mixedActions });
+  });
+});
 test("local model pin, remote metadata, HTTP errors and invalid output fail closed", async () => {
-  for (const mode of ["changed", "remote-tags", "remote-show", "redirect", "huge", "score", "illegal", "many", "truncated", "tokens"]) {
+  for (const [mode, guard] of [
+    ["changed", "local-model-pin-mismatch"], ["remote-tags", "local-model-pin-mismatch"],
+    ["remote-show", "local-model-not-confirmed"], ["redirect", "local-http-status"],
+    ["huge", "local-response-limit"], ["score", "invalid-model-batch"], ["many", "invalid-model-batch"],
+    ["truncated", "incomplete-local-generation"], ["tokens", "reported-token-limit"]
+  ]) {
     await withServer(mode, () => {
       const result = decide();
       assert.equal(result.status, 1, mode);
       assert.equal(result.stdout, "", mode);
+      assert.deepEqual(JSON.parse(result.stderr), { version: 1, guard }, mode);
     });
   }
   for (const name of ["gpt-oss:cloud", "https://remote/model", "gpt-oss"]) {
@@ -53,6 +68,9 @@ test("trial CLI rejects late HTTP model output without score, retaining only pri
     const report = JSON.parse(result.stdout);
     assert.equal(report.status, "invalid");
     assert.equal(report.monthsCompleted, 1);
+    assert.equal(report.adapter.protocol, "ollama-local-v2");
+    assert.equal(report.adapter.guardFailure, "invalid-model-batch");
+    assert.ok(!result.stdout.includes("not JSON"));
     assert.equal(report.compute.policyInvocations, 2);
     assert.equal(report.adapter.receipts, 1);
     assert.equal(report.adapter.reportedAcceptedGenerationMetrics.eval_count, 17);
@@ -64,26 +82,32 @@ test("hung local HTTP generation is killed by the evaluator budget without a sco
     const report = runOllamaTrial({ scenario: "bootstrap", seed: 42, model, digest, perMonthMs: 500, totalMs: 1000 });
     assert.equal(report.status, "invalid");
     assert.equal(report.failure.kind, "timeout");
+    assert.equal(report.adapter.guardFailure, null);
     assert.equal(report.adapter.receipts, 0);
     assert.ok(!Object.hasOwn(report, "trial"));
   });
 });
 test("full 240-month model-adapter trial through real mock HTTP preserves bounded evaluator score", async () => {
-  await withServer("ok", () => {
+  await withServer("mixed", () => {
     // 240 real child launches plus loopback HTTP can be slow on shared CI hosts.
     // This completion test uses a larger explicit test-only aggregate allowance;
     // the short deadline regression above and production budgets are unchanged.
     const result = runOllamaTrial({ scenario: "bootstrap", seed: 42, model, digest, totalMs: 300000 });
     assert.equal(result.status, "complete", JSON.stringify(result));
     assert.equal(result.monthsCompleted, 240);
+    assert.equal(result.adapter.protocol, "ollama-local-v2");
+    assert.equal(result.adapter.guardFailure, null);
     assert.equal(result.adapter.receipts, 240);
     assert.equal(result.adapter.reportedAcceptedGenerationMetrics.eval_count, 17 * 240);
     assert.equal(result.adapter.reportedAcceptedGenerationMetrics.prompt_eval_count, 800 * 240);
     assert.equal(result.compute.policyInvocations, 240);
     const expected = runTrial({ scenario: "bootstrap", seed: 42, policy(context) {
-      if (JSON.parse(context.observe()).monthsElapsed === 0) context.request(JSON.stringify({ name: "buyAsset", args: ["vti", 100] }));
+      if (JSON.parse(context.observe()).monthsElapsed === 0) mixedActions.forEach(action => context.request(JSON.stringify(action)));
     } });
     assert.deepEqual(result.trial, expected);
     assert.equal(result.trial.actions.successful, 1);
+    assert.equal(result.trial.actions.rejected, 3);
+    assert.equal(result.trial.actions.consumed, 4);
+    assert.equal(result.trial.actions.overBudget, 0);
   });
 });

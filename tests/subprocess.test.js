@@ -54,6 +54,15 @@ test("malformed, over-budget and oversized responses cannot produce a scored tri
   }
 });
 
+test("arbitrary child diagnostics do not appear in generic failed reports or recover scores", () => {
+  for (const options of [{}, { collectFailure() { throw new Error("DO_NOT_ECHO"); } }]) {
+    const result = run("diagnostic-spoof", options);
+    assert.equal(result.status, "invalid");
+    assert.deepEqual(result.failure, { kind: "child-exit", month: 0 });
+    assert.ok(!Object.hasOwn(result, "trial"));
+    assert.ok(!JSON.stringify(result).includes("DO_NOT_ECHO"));
+  }
+});
 test("actual child process times out and aggregate budget makes a partial run invalid", () => {
   const hung = run("hang", { perMonthMs: 250, totalMs: 2000 });
   assert.equal(hung.status, "invalid");

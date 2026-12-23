@@ -316,9 +316,14 @@ and first six recent logs, plus the legal action signatures. Inputs exceeding
 24 KiB after that projection are rejected, not silently cropped. Ollama is
 asked for one structured JSON batch, temperature 0, 8,192 context tokens
 and 512 generated tokens. The adapter does not execute tools or accept a
-model-declared score, clock advance, malformed action or overlong batch.
-It rejects incomplete generations, absent metrics and reported context or
-generation overruns. Provider token counts and timings are reported by the
+model-declared score, clock advance or overlong batch. Since protocol
+`ollama-local-v2`, individual proposals inside a valid, in-budget batch
+are passed to the same trusted action scorer as other adapters.
+Malformed or impossible proposals and clock-advance attempts consume
+a slot and are rejected without executing; invalid envelopes and
+overlong batches still fail the entire trial, without partial execution.
+The adapter rejects incomplete generations, absent metrics and
+reported context or generation overruns. Provider token counts and timings are reported by the
 local daemon; they are not independent tokenization or GPU measurements.
 Context truncation and daemon-side computation after a client timeout cannot
 be ruled out. The adapter bounds each request sequence to 45 seconds,
@@ -332,3 +337,14 @@ failed, timed-out and rejected generations may have consumed additional
 compute not represented by those totals. Public seed 42 is for regression,
 not a held-out model comparison. A successful HTTP mock test demonstrates
 the protocol, not an actual model run or evidence of market profitability.
+Reports from protocol `ollama-local-v2` include a nullable
+`adapter.guardFailure`: an exact allowlisted code from the trusted
+adapter when it exits normally with a recognized guard failure. It is
+a child-reported diagnostic from the specified trusted adapter, not
+independent proof of the cause. Generic external subprocess reports do
+not interpret arbitrary policy stderr. An absent or unrecognized code,
+a process failure or an expired timeout remains the generic evaluator
+failure. This diagnostic cannot recover a score or
+include the provider's raw output, exception text or prompt. Earlier
+`ollama-local-v1` reports rejected the entire batch for malformed individual
+proposals; do not pool those results with version 2.

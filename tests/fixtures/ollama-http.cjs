@@ -30,7 +30,9 @@ const server = http.createServer(async (req, res) => {
       assert.equal(body.format.properties.actions.maxItems, input.actionBudget);
       assert.ok(!Object.hasOwn(input.observation, "seed"));
       assert.ok(input.observation.netWorthHistory.length <= 12);
-      const actions = input.observation.monthsElapsed === 0 ? [{ name: "buyAsset", args: ["vti", 100] }] : [];
+      const actions = input.observation.monthsElapsed === 0 ? [{ name: "buyAsset", args: ["vti", 100] },
+        ...(mode === "mixed" ? [{ name: "buyAsset", args: ["vti", -1] }, { name: "advanceMonth", args: [] },
+          { name: "buyAsset", args: ["vti", 100], score: 9001 }] : [])] : [];
       const content = mode === "score" ? JSON.stringify({ version: 1, actions, score: 9001 }) :
         mode === "illegal" ? JSON.stringify({ version: 1, actions: [{ name: "advanceMonth", args: [] }] }) :
         mode === "many" ? JSON.stringify({ version: 1, actions: Array(5).fill({ name: "dismissEvent", args: [] }) }) :

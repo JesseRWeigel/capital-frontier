@@ -5,7 +5,7 @@
 const http = require("node:http");
 const { performance } = require("node:perf_hooks");
 const { runSubprocessTrial } = require("./benchmark-subprocess.js");
-const { parseAction, policyActionNames } = require("./benchmark.js");
+const { policyActionNames } = require("./benchmark.js");
 
 const NUM_PREDICT = 512;
 const NUM_CTX = 8192;
@@ -16,7 +16,17 @@ const MAX_INPUT = 1024 * 1024;
 const REPORTED_COUNTS = ["prompt_eval_count", "eval_count", "total_duration", "load_duration",
   "prompt_eval_duration", "eval_duration"];
 const isRecord = value => !!value && typeof value === "object" && !Array.isArray(value);
-function fail(code) { throw new Error(code); }
+// Diagnostic codes come only from guards in this adapter, never from a
+// provider response, exception message or child stderr copied verbatim.
+const GUARD_CODES = new Set(["invalid-model-pin", "local-timeout", "local-http-status", "local-response-limit",
+  "local-response-failed", "invalid-local-json", "local-request-failed", "invalid-local-model-list",
+  "local-model-not-installed", "local-model-pin-mismatch", "invalid-adapter-input", "prompt-byte-limit",
+  "invalid-model-batch", "local-model-not-confirmed", "incomplete-local-generation", "invalid-provider-metrics",
+  "reported-token-limit", "adapter-input-limit", "invalid-adapter-command"]);
+class AdapterFailure extends Error {
+  constructor(code) { super(code); this.code = code; }
+}
+function fail(code) { throw new AdapterFailure(code); }
 function remote(value) { return Boolean(value.remote_model || value.remote_host); }
 
 function checkIdentity(model, digest) {
@@ -30,28 +40,28 @@ function request(path, body, deadline) {
     let timer;
     const finish = (err, data) => { clearTimeout(timer); if (err) reject(err); else resolve(data); };
     const left = Math.floor(deadline - performance.now());
-    if (left < 1) { reject(new Error("local-timeout")); return; }
+    if (left < 1) { reject(new AdapterFailure("local-timeout")); return; }
     const payload = body === undefined ? undefined : JSON.stringify(body);
     // Node http does not follow redirects or use environment proxy settings.
     const req = http.request({ hostname: "127.0.0.1", port: 11434, path,
       method: payload === undefined ? "GET" : "POST", agent: false,
       headers: payload === undefined ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } }, res => {
-      if (res.statusCode !== 200) { res.destroy(); return finish(new Error("local-http-status")); }
+      if (res.statusCode !== 200) { finish(new AdapterFailure("local-http-status")); res.destroy(); return; }
       let size = 0;
       const chunks = [];
       res.on("data", chunk => {
         size += chunk.length;
-        if (size > MAX_RESPONSE) { res.destroy(new Error("local-response-limit")); return; }
+        if (size > MAX_RESPONSE) { finish(new AdapterFailure("local-response-limit")); res.destroy(); return; }
         chunks.push(chunk);
       });
-      res.on("error", () => finish(new Error("local-response-failed")));
+      res.on("error", error => finish(error instanceof AdapterFailure ? error : new AdapterFailure("local-response-failed")));
       res.on("end", () => {
         try { finish(null, JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)))); }
-        catch { finish(new Error("invalid-local-json")); }
+        catch { finish(new AdapterFailure("invalid-local-json")); }
       });
     });
-    req.on("error", () => finish(new Error("local-request-failed")));
-    timer = setTimeout(() => { finish(new Error("local-timeout")); req.destroy(); }, left);
+    req.on("error", () => finish(new AdapterFailure("local-request-failed")));
+    timer = setTimeout(() => { finish(new AdapterFailure("local-timeout")); req.destroy(); }, left);
     req.end(payload);
   });
 }
@@ -94,8 +104,11 @@ function validateBatch(content, actionBudget) {
   let batch;
   try { batch = JSON.parse(content); } catch { fail("invalid-model-batch"); }
   if (!isRecord(batch) || Object.keys(batch).length !== 2 || batch.version !== 1 ||
-      !Array.isArray(batch.actions) || batch.actions.length > actionBudget ||
-      batch.actions.some(action => !policyActionNames.includes(action?.name) || !parseAction(JSON.stringify(action)))) fail("invalid-model-batch");
+      !Array.isArray(batch.actions) || batch.actions.length > actionBudget) fail("invalid-model-batch");
+  // As with other bounded policy adapters, each individual proposal consumes
+  // a slot. The trusted scorer validates the action and rejects malformed
+  // arguments, unknown names, model-declared scores, and clock advances.
+  // A broken envelope or excess batch still invalidates the entire trial.
   return batch;
 }
 
@@ -138,15 +151,22 @@ async function readInput() {
     if (size > MAX_INPUT) fail("adapter-input-limit");
     chunks.push(chunk);
   }
-  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
+  try { return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))); }
+  catch { fail("invalid-adapter-input"); }
 }
 
 function runOllamaTrial({ scenario, seed, model, digest, totalMs = 3600000, perMonthMs = 50000 }) {
   checkIdentity(model, digest);
   const totals = Object.fromEntries(REPORTED_COUNTS.map(key => [key, 0]));
   let receipts = 0;
+  let guardFailure = null;
   const result = runSubprocessTrial({ scenario, seed, command: process.execPath,
     args: [__filename, "decide", model, digest], totalMs, perMonthMs,
+    collectFailure(stderr) {
+      const diagnostic = JSON.parse(stderr);
+      if (isRecord(diagnostic) && Object.keys(diagnostic).length === 2 && diagnostic.version === 1 &&
+          GUARD_CODES.has(diagnostic.guard)) guardFailure = diagnostic.guard;
+    },
     collectReceipt(stderr) {
       const receipt = JSON.parse(stderr);
       if (!isRecord(receipt) || Object.keys(receipt).length !== REPORTED_COUNTS.length + 3 ||
@@ -158,7 +178,7 @@ function runOllamaTrial({ scenario, seed, model, digest, totalMs = 3600000, perM
       for (const key of REPORTED_COUNTS) totals[key] += receipt[key];
       receipts++;
     } });
-  return { ...result, adapter: { protocol: "ollama-local-v1", model, digest,
+  return { ...result, adapter: { protocol: "ollama-local-v2", model, digest, guardFailure,
     numPredict: NUM_PREDICT, numCtx: NUM_CTX, requestMs: REQUEST_MS, receipts,
     reportedAcceptedGenerationMetrics: totals } };
 }
@@ -175,9 +195,10 @@ async function main(args) {
     if (result.status !== "complete") process.exitCode = 1;
   } else fail("invalid-adapter-command");
 }
-if (require.main === module) main(process.argv.slice(2)).catch(() => {
+if (require.main === module) main(process.argv.slice(2)).catch(error => {
   // No raw model output, local server error, prompt or filesystem data leaked.
-  process.stderr.write("Ollama adapter failed; no action batch emitted.\n");
+  const guard = error instanceof AdapterFailure && GUARD_CODES.has(error.code) ? error.code : "unclassified";
+  process.stderr.write(JSON.stringify({ version: 1, guard }) + "\n");
   process.exitCode = 1;
 });
 module.exports = { runOllamaTrial };
