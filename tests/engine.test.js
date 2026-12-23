@@ -419,3 +419,21 @@ test("uncovered margin deficiency collects available cash but never erases unpai
   assert.equal(E.marginStatus(state).ratio, 0);
   assert.equal(state.stats.marginCalls, 1);
 });
+
+test("futures liquidation retains losses beyond posted margin and available cash", () => {
+  const state = E.createBenchmarkGame("bootstrap", 1);
+  const control = E.createBenchmarkGame("bootstrap", 1);
+  assert.equal(E.openFuture(state, "btc", "long", state.cash).ok, true);
+  const [future] = state.derivatives;
+  assert.equal(E.advanceMonth(control).ok, true);
+  assert.equal(E.advanceMonth(state).ok, true);
+  const loss = future.notional * (future.lastPrice / future.entry - 1);
+  assert.equal(state.prices.btc, control.prices.btc);
+  assert.equal(state.derivatives.length, 0);
+  assert.ok(future.marginBalance < 0);
+  assert.ok(Math.abs(state.stats.realizedGains - loss) < 0.01);
+  assert.ok(Math.abs(state.cash - (control.cash + loss)) < 0.01, `Expected signed loss settlement, got ${state.cash}`);
+  assert.ok(Math.abs(E.netWorth(state) - (control.cash + loss)) < 0.01);
+  assert.ok(state.log.some((entry) => entry.title === "Futures position liquidated" && entry.amount < 0));
+  assert.equal(state.bankruptcies, 0);
+});

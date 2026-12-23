@@ -51,7 +51,7 @@ Property combines rent, vacancy, expenses, amortizing debt, depreciation, repair
 
 Eligible public-market collateral supports initial borrowing up to 50% of value. A 30% modeled house-maintenance ratio is used for forced liquidation. If collateral is exhausted, available cash goes toward the remaining margin debt; any unpaid deficiency remains due rather than being forgiven or treated as 100% equity. Real brokers can impose different and changing requirements.
 
-Options use a simplified premium, strike, intrinsic value, time value, and six-month expiry. Futures use eight times notional exposure with monthly mark-to-market and maintenance checks.
+Options use a simplified premium, strike, intrinsic value, time value, and six-month expiry. Futures use eight times notional exposure with monthly mark-to-market and maintenance checks. If liquidation exhausts margin and available top-ups, the unpaid deficit remains a negative cash balance.
 
 ## Projects and events
 
@@ -132,7 +132,7 @@ complete report uses nominal, simulated dollars:
 - `rawNetWorth` retains the game's existing balance-sheet valuation.
 - `derivativeCloseoutProceeds` credits any open options at the current voluntary
   close value (including remaining time value) and any futures at their remaining
-  positive margin. The simulated closeouts also book gains/losses, including
+  signed margin balance. The simulated closeouts also book gains/losses, including
   previous futures maintenance deposits as contributed capital rather than gains.
 - `accruedTaxBalance` sums still-unsettled balances, including the modeled
   partial final year and derivative closeout gains/losses. Positive amounts are

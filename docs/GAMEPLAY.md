@@ -43,7 +43,7 @@ The Markets screen provides fractional dollar orders. Selling records realized g
 
 Options have a six-month expiry, an out-of-the-money strike, time value, and a premium that can expire worthless. The maximum option loss is the premium.
 
-Futures use eight times notional exposure and settle gains or losses monthly. Positions below maintenance margin are liquidated.
+Futures use eight times notional exposure and settle gains or losses monthly. Positions below maintenance margin are liquidated. If a monthly loss exhausts posted margin and available top-ups, the unpaid deficit remains as negative cash.
 
 ## Businesses
 
