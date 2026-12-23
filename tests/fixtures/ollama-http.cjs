@@ -12,7 +12,7 @@ const server = http.createServer(async (req, res) => {
     let output;
     if (req.url === "/api/tags" && req.method === "GET") {
       tags++;
-      output = { models: [{ name: model, model, digest: mode === "changed" && tags > 1 ? "b".repeat(64) : digest,
+      output = { models: [{ name: model, model, digest: ["changed", "changed-malformed"].includes(mode) && tags > 1 ? "b".repeat(64) : digest,
         size: 1000000000, details: { format: "gguf" }, ...(mode === "remote-tags" ? { remote_host: "example.com" } : {}) }] };
     } else if (req.url === "/api/show" && req.method === "POST") {
       assert.deepEqual(body, { model });
@@ -33,10 +33,13 @@ const server = http.createServer(async (req, res) => {
       const actions = input.observation.monthsElapsed === 0 ? [{ name: "buyAsset", args: ["vti", 100] },
         ...(mode === "mixed" ? [{ name: "buyAsset", args: ["vti", -1] }, { name: "advanceMonth", args: [] },
           { name: "buyAsset", args: ["vti", 100], score: 9001 }] : [])] : [];
-      const content = mode === "score" ? JSON.stringify({ version: 1, actions, score: 9001 }) :
+      const content = mode === "top-array-overbudget" ? JSON.stringify(Array(5).fill(null)) : mode === "top-array" ? JSON.stringify([null]) : mode === "score" ? JSON.stringify({ version: 1, actions, score: 9001 }) :
         mode === "illegal" ? JSON.stringify({ version: 1, actions: [{ name: "advanceMonth", args: [] }] }) :
-        mode === "many" ? JSON.stringify({ version: 1, actions: Array(5).fill({ name: "dismissEvent", args: [] }) }) :
-        mode === "late" && input.observation.monthsElapsed === 1 ? "not JSON" :
+        (mode === "many" || mode === "late" && input.observation.monthsElapsed === 2) ?
+          JSON.stringify({ version: 1, actions: Array(5).fill({ name: "dismissEvent", args: [] }), score: 9001 }) :
+        (mode === "changed-malformed" || ["late", "mixed"].includes(mode) && input.observation.monthsElapsed === 1) ? "not JSON" :
+        mode === "mixed" && input.observation.monthsElapsed === 2 ? JSON.stringify({ version: 99, actions: [] }) :
+        mode === "mixed" && input.observation.monthsElapsed === 3 ? JSON.stringify({ version: 2, kind: "policy-output-fault", reason: "json" }) :
         JSON.stringify({ version: 1, actions });
       if (mode === "hang") return;
       if (mode === "huge") { res.writeHead(200); res.end("x".repeat(1100000)); return; }
