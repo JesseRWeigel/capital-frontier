@@ -574,11 +574,12 @@
       log(state, "derivative", `${asset.symbol} option ${voluntary ? "closed" : "expired"}`, proceeds > 0 ? "Remaining value settled in cash." : "The premium expired worthless.", proceeds);
       return proceeds;
     }
-    state.cash += Math.max(0, derivative.marginBalance);
+    // Futures can lose more than the posted margin. Preserve a deficit as negative cash.
+    state.cash += derivative.marginBalance;
     const gain = futureGain(derivative);
     recordGain(state, gain, elapsedSince(derivative.opened, state));
-    log(state, "derivative", `${asset.symbol} future closed`, `${gain >= 0 ? "Net gain" : "Net loss"} $${Math.abs(Math.round(gain)).toLocaleString()}`, Math.max(0, derivative.marginBalance));
-    return Math.max(0, derivative.marginBalance);
+    log(state, "derivative", `${asset.symbol} future closed`, `${gain >= 0 ? "Net gain" : "Net loss"} $${Math.abs(Math.round(gain)).toLocaleString()}`, derivative.marginBalance);
+    return derivative.marginBalance;
   }
 
   function processIncome(state) {
@@ -817,9 +818,9 @@
           derivative.marginBalance += topUp;
           derivative.marginTopUps = (derivative.marginTopUps ?? 0) + topUp;
           if (derivative.marginBalance < derivative.initialMargin * 0.45) {
-            state.cash += Math.max(0, derivative.marginBalance);
+            state.cash += derivative.marginBalance;
             recordGain(state, futureGain(derivative), elapsedSince(derivative.opened, state));
-            log(state, "warning", "Futures position liquidated", "Maintenance margin could not be restored.", Math.max(0, derivative.marginBalance));
+            log(state, "warning", "Futures position liquidated", "Maintenance margin could not be restored.", derivative.marginBalance);
             return;
           }
         }
