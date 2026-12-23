@@ -49,7 +49,7 @@ Property combines rent, vacancy, expenses, amortizing debt, depreciation, repair
 
 ## Margin and derivatives
 
-Eligible public-market collateral supports initial borrowing up to 50% of value. A 30% modeled house-maintenance ratio is used for forced liquidation. Real brokers can impose different and changing requirements.
+Eligible public-market collateral supports initial borrowing up to 50% of value. A 30% modeled house-maintenance ratio is used for forced liquidation. If collateral is exhausted, available cash goes toward the remaining margin debt; any unpaid deficiency remains due rather than being forgiven or treated as 100% equity. Real brokers can impose different and changing requirements.
 
 Options use a simplified premium, strike, intrinsic value, time value, and six-month expiry. Futures use eight times notional exposure with monthly mark-to-market and maintenance checks.
 

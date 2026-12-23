@@ -476,7 +476,8 @@
     const equity = collateral - state.marginLoan;
     return {
       collateral: round(collateral), equity: round(equity),
-      ratio: collateral > 0 ? equity / collateral : 1,
+      // A loan with no backing is in deficiency, not at 100% equity.
+      ratio: collateral > 0 ? equity / collateral : state.marginLoan > 0 ? 0 : 1,
       initialCapacity: round(Math.max(0, collateral * 0.5 - state.marginLoan)),
       maintenance: 0.30,
       rate: (state.metrics.fedRate + 4) / 100
@@ -1118,9 +1119,19 @@
     });
     const repayment = Math.min(proceeds, state.marginLoan);
     state.marginLoan -= repayment;
+    // If sales exhausted the collateral (or the player sold it earlier),
+    // collect available cash against the uncovered debt. Do not forgive an
+    // unpaid deficiency and do not borrow additional money to repay it.
+    const cashRepayment = eligibleMarginValue(state) === 0
+      ? Math.min(state.marginLoan, Math.max(0, state.cash)) : 0;
+    state.cash -= cashRepayment;
+    state.marginLoan -= cashRepayment;
     state.stats.marginCalls += 1;
     state.reputation = clamp(state.reputation - 3, 0, 100);
-    log(state, "danger", "Broker forced liquidation", `Collateral fell below 30% maintenance equity. $${Math.round(repayment).toLocaleString()} of assets repaid margin.`, -repayment);
+    const detail = `Collateral fell below 30% maintenance equity. $${Math.round(repayment).toLocaleString()} of assets repaid margin.` +
+      (cashRepayment > 0 ? ` $${Math.round(cashRepayment).toLocaleString()} of cash repaid margin.` : "") +
+      (state.marginLoan > 0 && eligibleMarginValue(state) === 0 ? " Uncovered debt remains due." : "");
+    log(state, "danger", "Broker forced liquidation", detail, -(repayment + cashRepayment));
     addLesson(state, "optionality", "Leverage removed your ability to choose when to sell.");
   }
 
