@@ -383,3 +383,39 @@ test("a scheduled event pilot shares the Deal Board's five-project cap", () => {
   assert.equal(state.pendingEvent, null);
   assert.equal(state.opportunities.length, 5);
 });
+
+test("selling all collateral cannot leave an apparently healthy margin loan", () => {
+  const state = E.createBenchmarkGame("bootstrap", 42);
+  assert.equal(E.buyAsset(state, "vti", 50000).ok, true);
+  assert.equal(E.borrowMargin(state, 20000).ok, true);
+  assert.equal(E.sellAsset(state, "vti", "all").ok, true);
+  assert.equal(E.marginStatus(state).collateral, 0);
+  assert.equal(E.marginStatus(state).ratio, 0);
+  assert.equal(E.advanceMonth(state).ok, true);
+  assert.equal(state.marginLoan, 0);
+  assert.equal(E.marginStatus(state).ratio, 1);
+  assert.equal(state.stats.marginCalls, 1);
+});
+
+test("uncovered margin deficiency collects available cash but never erases unpaid principal", () => {
+  const state = E.createGame("bootstrap", 42);
+  assert.equal(E.buyAsset(state, "vti", 50000).ok, true);
+  assert.equal(E.borrowMargin(state, 20000).ok, true);
+  assert.equal(E.sellAsset(state, "vti", "all").ok, true);
+  // A player can spend sale proceeds on non-collateral assets before settlement.
+  assert.equal(E.buyAsset(state, "btc", state.cash - 1000).ok, true);
+  const control = E.deepClone(state);
+  // A same-seed control with no margin debt isolates the cash available
+  // after ordinary monthly flows, less the actual margin interest.
+  const interest = state.marginLoan * E.marginStatus(state).rate / 12;
+  control.marginLoan = 0;
+  E.advanceMonth(control);
+  const available = Math.max(0, control.cash - interest);
+  assert.ok(available > 0 && available < state.marginLoan);
+  const original = state.marginLoan;
+  assert.equal(E.advanceMonth(state).ok, true);
+  assert.ok(Math.abs(state.marginLoan - (original - available)) < 0.01);
+  assert.ok(Math.abs(state.cash) < 0.01);
+  assert.equal(E.marginStatus(state).ratio, 0);
+  assert.equal(state.stats.marginCalls, 1);
+});

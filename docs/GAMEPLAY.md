@@ -73,7 +73,7 @@ Three opportunities rotate each quarter. Every deal discloses its stake, duratio
 
 ## Credit and failure
 
-Margin capacity is based on eligible collateral. Falling below the modeled 30% maintenance-equity requirement triggers forced sales. Term loans amortize over five years, and mortgages amortize over their stated terms.
+Margin capacity is based on eligible collateral. Falling below the modeled 30% maintenance-equity requirement triggers forced sales. If collateral is exhausted, the broker collects available cash; any unpaid margin balance remains due, and a loan with no collateral is below maintenance. Term loans amortize over five years, and mortgages amortize over their stated terms.
 
 The simplified Chapter 7 action liquidates nonexempt assets, retires secured claims, discharges modeled unsecured debt, damages reputation, and allows the campaign to continue with a small fresh start.
 
