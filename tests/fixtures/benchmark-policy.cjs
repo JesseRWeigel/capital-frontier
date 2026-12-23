@@ -17,6 +17,7 @@ else if (mode === "overbudget") emit(Array.from({ length: actionBudget + 1 }, ()
 else if (mode === "huge") process.stdout.write("x".repeat(512 * 1024));
 else if (mode === "stderr-huge") { process.stderr.write("x".repeat(512 * 1024)); emit([]); }
 else if (mode === "nonzero") { process.stderr.write("DO_NOT_ECHO"); emit([]); process.exitCode = 9; }
+else if (mode === "diagnostic-spoof") { process.stderr.write(JSON.stringify({ version: 1, guard: "invalid-model-batch", raw: "DO_NOT_ECHO" })); process.exitCode = 1; }
 else if (mode === "invalid-utf8") process.stdout.write(Buffer.from([0xc0, 0xaf]));
 else if (mode === "market") {
   const amount = Math.min(1000, Math.floor(observation.cash - 6 * observation.livingExpenses));
