@@ -212,3 +212,80 @@ independent provenance or isolation of arbitrary untrusted policy code.
 Private asset operations still depend on a policy's decisions and shared
 private RNG. Separate held-out cases and a real model/compute-budget adapter
 remain necessary for a credible agent evaluation.
+
+### Bounded external policy adapter
+
+The Node-only `benchmark-subprocess.js` entry point runs a trusted adapter
+as a **new child process each month**, rather than executing arbitrary policy
+callbacks in the scorer. For a local smoke test with no model service:
+
+```sh
+node benchmark-subprocess.js bootstrap 42 -- node tests/fixtures/benchmark-policy.cjs market
+```
+
+The example worker is a fixed reference policy, not an AI model. The evaluator
+chooses the executable, arguments, scenario, and seed. Each child receives
+one UTF-8 JSON request on stdin, then EOF:
+
+```json
+{"version":1,"actionBudget":4,"observation":{"monthsElapsed":0,"cash":12000}}
+```
+
+The observation shown above is abbreviated: actual requests contain the
+complete allowlisted benchmark observation. The seed/market RNG state is not
+passed; neither are the evaluator's credentials. The child must write just
+one JSON object to stdout and exit successfully:
+
+```json
+{"version":1,"actions":[{"name":"buyAsset","args":["vti",1000]}]}
+```
+
+An empty action list is valid. Each batch has at most the allowed number of
+actions; the evaluator executes them sequentially using the same existing
+action validation and accounting as the synchronous reference runner. A
+schema-invalid individual action, impossible transaction or attempted market
+clock advance consumes a slot and is rejected normally. The child cannot
+request a second observation or amend the batch after receiving outcomes.
+This is a deliberately batch-based policy interface, not equivalent to an
+interactive model with unlimited observations or tools.
+
+Programmatic use:
+
+```js
+const { runSubprocessTrial } = require("./benchmark-subprocess.js");
+const report = runSubprocessTrial({
+  scenario: "bootstrap", seed: 42,
+  command: process.execPath,
+  args: ["tests/fixtures/benchmark-policy.cjs", "market"],
+  actionBudget: 4, perMonthMs: 5000, totalMs: 120000
+});
+```
+
+The defaults permit one direct child invocation per month, at most 5 seconds
+per invocation and 120 seconds of aggregate elapsed time, including scoring
+and observation preparation. Each child has a 1 MiB input and 256 KiB limit
+per stdout/stderr stream. The evaluator invokes the executable without a shell,
+supplies only a small platform environment allowlist, and uses the lesser of
+the per-month and remaining wall-clock allowance. On timeout Node
+terminates the direct child with SIGKILL. This does **not** sandbox an
+untrusted executable or enforce descendant-process, CPU, memory, network,
+or token limits. Use only an operator-approved adapter under separately
+verified process-tree/resource isolation. Do not pass private seed files,
+seed-bearing arguments, or credentials to the child. Historical observations
+can still reveal information about the deterministic market generator, so
+omitting a seed field is not cryptographic holdout secrecy. Provider-specific
+authorization, persistent model state, and independently enforced token and
+cost limits are not implemented.
+
+A malformed envelope, output overflow, more actions than allowed, nonzero
+exit, launch failure, or deadline invalidates the whole trial. The JSON
+report then has `status: "invalid"`, a machine-readable failure kind, the
+number of confirmed completed months and no terminal score. The CLI exits 1.
+Only `status: "complete"` includes the full trusted `trial` report; the
+elapsed time is measured, so the outer report is not byte-reproducible.
+A SHA-256 fingerprint binds the accepted request/response batches and recorded
+outcomes in order. It does not store raw child output or prove provenance
+independently, and failed/incomplete requests are excluded from the fingerprint.
+Treat invalid trials separately from legitimate zero or poor results. The
+public example is a regression control; a held-out scenario commitment and
+actual model evaluation remain separate work.
