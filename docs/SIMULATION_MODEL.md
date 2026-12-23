@@ -277,14 +277,15 @@ omitting a seed field is not cryptographic holdout secrecy. Provider-specific
 authorization, persistent model state, and independently enforced token and
 cost limits are not implemented.
 
-A malformed envelope, output overflow, more actions than allowed, nonzero
-exit, launch failure, or deadline invalidates the whole trial. The JSON
+Output overflow, a parsed over-budget top-level or actions array, nonzero
+exit, launch failure, or deadline invalidates the whole trial. A bounded
+completed malformed JSON/envelope forfeits the month as described below. The JSON
 report then has `status: "invalid"`, a machine-readable failure kind, the
 number of confirmed completed months and no terminal score. The CLI exits 1.
 Only `status: "complete"` includes the full trusted `trial` report; the
 elapsed time is measured, so the outer report is not byte-reproducible.
-A SHA-256 fingerprint binds the accepted request/response batches and recorded
-outcomes in order. It does not store raw child output or prove provenance
+A SHA-256 fingerprint binds the accepted request/response batches, classified
+policy-output faults and recorded outcomes in order. It does not store raw child output or prove provenance
 independently, and failed/incomplete requests are excluded from the fingerprint.
 Treat invalid trials separately from legitimate zero or poor results. The
 public example is a regression control; a held-out scenario commitment and
@@ -320,8 +321,9 @@ model-declared score, clock advance or overlong batch. Since protocol
 `ollama-local-v2`, individual proposals inside a valid, in-budget batch
 are passed to the same trusted action scorer as other adapters.
 Malformed or impossible proposals and clock-advance attempts consume
-a slot and are rejected without executing; invalid envelopes and
-overlong batches still fail the entire trial, without partial execution.
+a slot and are rejected without executing. Overlong batches still fail the
+entire trial without partial execution; v2 also invalidated malformed envelopes,
+while v3 classifies bounded completed output faults as described below.
 The adapter rejects incomplete generations, absent metrics and
 reported context or generation overruns. Provider token counts and timings are reported by the
 local daemon; they are not independent tokenization or GPU measurements.
@@ -337,7 +339,7 @@ failed, timed-out and rejected generations may have consumed additional
 compute not represented by those totals. Public seed 42 is for regression,
 not a held-out model comparison. A successful HTTP mock test demonstrates
 the protocol, not an actual model run or evidence of market profitability.
-Reports from protocol `ollama-local-v2` include a nullable
+Reports from protocols `ollama-local-v2` and `ollama-local-v3` include a nullable
 `adapter.guardFailure`: an exact allowlisted code from the trusted
 adapter when it exits normally with a recognized guard failure. It is
 a child-reported diagnostic from the specified trusted adapter, not
@@ -347,4 +349,36 @@ a process failure or an expired timeout remains the generic evaluator
 failure. This diagnostic cannot recover a score or
 include the provider's raw output, exception text or prompt. Earlier
 `ollama-local-v1` reports rejected the entire batch for malformed individual
-proposals; do not pool those results with version 2.
+proposals; do not pool those results with versions 2 or 3.
+
+### Protocol v3: completed policy-output faults
+
+The external evaluator report version 2 and local adapter protocol
+`ollama-local-v3` treat a normal, bounded, completed reply with invalid
+JSON or envelope shape as a policy fault, not a retried decision. The local
+adapter must first confirm the tag before and after the generation, the
+response identity/completion, metrics, and request limits. It then emits
+its own allowlisted marker plus a normal generation receipt. The model's
+raw text is never exposed or interpreted as a trusted marker. Generic
+executables are evaluated only on their successful bounded UTF-8 process
+output; their report does not establish a particular model's identity.
+The operator-selected trusted adapter and receipt callback are trust
+boundaries, not independently authenticated provider evidence.
+
+The evaluator executes no action for a malformed completed reply and
+forfeits the whole month's budget. It advances time once and never retries.
+`policyOutputFaults` separately reports the source, number of affected
+months, JSON and envelope counts, and forfeited slots. `trial.actions`
+retains actual action attempts, receipts, and rejections as before;
+`totalConsumedSlots` is actual consumed slots plus forfeitures. A valid
+empty batch is not a fault. A malformed individual action within a valid
+batch still consumes its own slot. Report terminal wealth and protocol
+reliability together. Parsed over-budget top-level arrays or over-budget `actions` arrays, even if the envelope is otherwise
+malformed, as well as timeouts, byte/output limits, nonzero exits, invalid
+UTF-8 transport, identity/metric failures and invalid required receipts
+still invalidate the entire trial without a score. The trusted evaluator
+fingerprints fault classifications rather than retaining malformed output.
+
+This version does not recover v1 or v2 invalid trial scores. Compare only
+new, preregistered cases under identical rules and budgets; no earlier
+invalid results should be pooled with v3 outcomes.

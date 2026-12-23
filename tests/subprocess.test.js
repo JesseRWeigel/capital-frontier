@@ -30,30 +30,41 @@ test("external policy completes all months with the same score as its in-process
       context.request(JSON.stringify({ name: "advanceMonth", args: [] }));
       context.request("null");
     }
-    monthlyBroadMarket(context);
+    if (![1, 2, 3, 4].includes(JSON.parse(context.observe()).monthsElapsed)) monthlyBroadMarket(context);
   } });
   assert.deepEqual(result.trial, reference);
   assert.equal(result.trial.actions.rejected, 2);
+  assert.equal(result.version, 2);
+  assert.deepEqual(result.policyOutputFaults, { source: "process-output", months: 4, json: 1, envelope: 3, forfeitedSlots: 16 });
+  assert.equal(result.totalConsumedSlots, result.trial.actions.consumed + 16);
+  assert.ok(!JSON.stringify(result).includes("DO_NOT_ECHO"));
   assert.match(result.transcriptSha256, /^[a-f0-9]{64}$/);
   assert.ok(result.compute.elapsedMs > 0);
 });
 
-test("malformed, over-budget and oversized responses cannot produce a scored trial", () => {
+test("over-budget, oversized, invalid UTF-8, and failed children cannot produce a scored trial", () => {
   for (const [mode, kind] of [
-    ["malformed", "invalid-response"], ["wrong-version", "invalid-response"],
-    ["extra-key", "invalid-response"], ["overbudget", "action-budget"],
+    ["overbudget", "action-budget"], ["top-array-overbudget", "action-budget"],
     ["huge", "output-limit"], ["stderr-huge", "output-limit"], ["nonzero", "child-exit"],
-    ["invalid-utf8", "invalid-response"], ["late-failure", "invalid-response"]
+    ["invalid-utf8", "invalid-response"]
   ]) {
     const result = run(mode, { actionBudget: 2 });
     assert.equal(result.status, "invalid", mode);
     assert.equal(result.failure.kind, kind, mode);
-    assert.equal(result.monthsCompleted, mode === "late-failure" ? 2 : 0);
+    assert.equal(result.monthsCompleted, 0);
     assert.ok(!Object.hasOwn(result, "trial"), mode);
     assert.ok(!JSON.stringify(result).includes("DO_NOT_ECHO"), mode);
   }
 });
 
+test("invalid required receipt cannot turn a malformed batch into a recoverable fault", () => {
+  const result = run("malformed", { collectReceipt() { throw new Error("DO_NOT_ECHO"); } });
+  assert.equal(result.status, "invalid");
+  assert.equal(result.failure.kind, "invalid-adapter-receipt");
+  assert.equal(result.policyOutputFaults.months, 0);
+  assert.ok(!Object.hasOwn(result, "trial"));
+  assert.ok(!JSON.stringify(result).includes("DO_NOT_ECHO"));
+});
 test("arbitrary child diagnostics do not appear in generic failed reports or recover scores", () => {
   for (const options of [{}, { collectFailure() { throw new Error("DO_NOT_ECHO"); } }]) {
     const result = run("diagnostic-spoof", options);
@@ -88,10 +99,10 @@ test("normal rejected actions still consume allowance; child cannot advance the 
 
 test("CLI error returns nonzero, machine-readable invalid report with no score", () => {
   const child = spawnSync(process.execPath, [join(__dirname, "..", "benchmark-subprocess.js"),
-    "bootstrap", "42", "--", process.execPath, worker, "malformed"], { encoding: "utf8", timeout: 10000 });
+    "bootstrap", "42", "--", process.execPath, worker, "nonzero"], { encoding: "utf8", timeout: 10000 });
   assert.equal(child.status, 1, child.stderr);
   const report = JSON.parse(child.stdout);
   assert.equal(report.status, "invalid");
-  assert.equal(report.failure.kind, "invalid-response");
+  assert.equal(report.failure.kind, "child-exit");
   assert.ok(!Object.hasOwn(report, "trial"));
 });

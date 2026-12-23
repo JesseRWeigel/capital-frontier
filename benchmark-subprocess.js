@@ -22,7 +22,7 @@ class PolicyFailure extends Error {
 
 function runSubprocessTrial({
   scenario, seed, command, args = [], actionBudget = DEFAULT_ACTION_BUDGET,
-  perMonthMs = DEFAULT_PER_MONTH_MS, totalMs = DEFAULT_TOTAL_MS, collectReceipt, collectFailure
+  perMonthMs = DEFAULT_PER_MONTH_MS, totalMs = DEFAULT_TOTAL_MS, collectReceipt, collectFailure, trustedModelOutput = false
 }) {
   if (typeof command !== "string" || !command || !Array.isArray(args) ||
       args.some(arg => typeof arg !== "string")) {
@@ -41,6 +41,9 @@ function runSubprocessTrial({
   if (collectFailure !== undefined && typeof collectFailure !== "function") {
     throw new TypeError("Expected a trusted diagnostic callback.");
   }
+  if (typeof trustedModelOutput !== "boolean" || (trustedModelOutput && !collectReceipt)) {
+    throw new TypeError("Trusted model output requires a verified receipt callback.");
+  }
   const env = {};
   for (const key of ["PATH", "LANG", "LC_ALL", "SystemRoot", "WINDIR"]) {
     if (process.env[key] !== undefined) env[key] = process.env[key];
@@ -50,8 +53,11 @@ function runSubprocessTrial({
   const transcript = createHash("sha256");
   let policyInvocations = 0;
   let monthsCompleted = 0;
+  const policyOutputFaults = { source: trustedModelOutput ? "verified-model-reply" : "process-output",
+    months: 0, json: 0, envelope: 0, forfeitedSlots: 0 };
   const report = () => ({
-    version: 1,
+    version: 2,
+    policyOutputFaults: { ...policyOutputFaults },
     scenario,
     seed, // Evaluator-only output, never included in the policy request.
     actionBudget,
@@ -106,19 +112,44 @@ function runSubprocessTrial({
           throw new PolicyFailure("output-limit", month);
         }
 
-        let batch;
-        try { batch = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response.stdout)); }
+        let decoded;
+        try { decoded = new TextDecoder("utf-8", { fatal: true }).decode(response.stdout); }
         catch { throw new PolicyFailure("invalid-response", month); }
-        if (!batch || Array.isArray(batch) || typeof batch !== "object" ||
-            Object.keys(batch).length !== 2 || batch.version !== 1 || !Array.isArray(batch.actions)) {
-          throw new PolicyFailure("invalid-response", month);
+        let batch, fault;
+        try { batch = JSON.parse(decoded); } catch { fault = "json"; }
+        const record = batch && !Array.isArray(batch) && typeof batch === "object";
+        // A parsed excessive action array is never a recoverable output fault,
+        // even if another field of the envelope is also malformed.
+        if ((Array.isArray(batch) && batch.length > actionBudget) ||
+            (record && Array.isArray(batch.actions) && batch.actions.length > actionBudget)) {
+          throw new PolicyFailure("action-budget", month);
         }
-        // No partial execution or truncation of a protocol-level overrun.
-        if (batch.actions.length > actionBudget) throw new PolicyFailure("action-budget", month);
-
+        const valid = record && Object.keys(batch).length === 2 && batch.version === 1 &&
+          Array.isArray(batch.actions);
+        if (!valid) {
+          if (trustedModelOutput) {
+            // Only the operator-selected verified adapter can emit this marker.
+            // A generic process cannot choose the trusted reason.
+            if (!record || Object.keys(batch).length !== 3 || batch.version !== 2 ||
+                batch.kind !== "policy-output-fault" || !["json", "envelope"].includes(batch.reason)) {
+              throw new PolicyFailure("invalid-response", month);
+            }
+            fault = batch.reason;
+          } else if (!fault) fault = "envelope";
+        }
         if (collectReceipt) {
           try { collectReceipt(new TextDecoder("utf-8", { fatal: true }).decode(response.stderr)); }
           catch { throw new PolicyFailure("invalid-adapter-receipt", month); }
+        }
+        if (fault) {
+          // No proposals from this reply are executed or retried. The driver
+          // advances the clock exactly once after the policy callback returns.
+          policyOutputFaults.months++;
+          policyOutputFaults[fault]++;
+          policyOutputFaults.forfeitedSlots += actionBudget;
+          transcript.update(JSON.stringify([input, { kind: "policy-output-fault", reason: fault,
+            forfeitedSlots: actionBudget }, []]) + "\n");
+          return;
         }
         const outcomes = batch.actions.map(action => context.request(JSON.stringify(action)));
         // Fingerprint accepted batches and evaluator-observed outcomes, but do
@@ -128,7 +159,8 @@ function runSubprocessTrial({
     });
     monthsCompleted = trial.terminal.monthsElapsed;
     if (remaining() < 0) throw new PolicyFailure("total-budget", monthsCompleted);
-    return { ...report(), status: "complete", trial };
+    return { ...report(), status: "complete", trial,
+      totalConsumedSlots: trial.actions.consumed + policyOutputFaults.forfeitedSlots };
   } catch (error) {
     if (!(error instanceof PolicyFailure)) throw error;
     // Incomplete/untrustworthy runs cannot be ranked as zero or partial wealth.

@@ -44,9 +44,9 @@ test("envelope-valid invalid individual proposals reach the scorer unchanged", a
 });
 test("local model pin, remote metadata, HTTP errors and invalid output fail closed", async () => {
   for (const [mode, guard] of [
-    ["changed", "local-model-pin-mismatch"], ["remote-tags", "local-model-pin-mismatch"],
+    ["changed", "local-model-pin-mismatch"], ["changed-malformed", "local-model-pin-mismatch"], ["remote-tags", "local-model-pin-mismatch"],
     ["remote-show", "local-model-not-confirmed"], ["redirect", "local-http-status"],
-    ["huge", "local-response-limit"], ["score", "invalid-model-batch"], ["many", "invalid-model-batch"],
+    ["huge", "local-response-limit"], ["many", "model-action-budget"], ["top-array-overbudget", "model-action-budget"],
     ["truncated", "incomplete-local-generation"], ["tokens", "reported-token-limit"]
   ]) {
     await withServer(mode, () => {
@@ -61,19 +61,37 @@ test("local model pin, remote metadata, HTTP errors and invalid output fail clos
   }
   assert.equal(decide(model, "wrong").status, 1);
 });
-test("trial CLI rejects late HTTP model output without score, retaining only prior accepted metrics", async () => {
+test("completed malformed model envelope emits only a trusted fault marker and valid receipt", async () => {
+  await withServer("score", () => {
+    const result = decide();
+    assert.equal(result.status, 0);
+    assert.deepEqual(JSON.parse(result.stdout), { version: 2, kind: "policy-output-fault", reason: "envelope" });
+    assert.equal(JSON.parse(result.stderr).eval_count, 17);
+    assert.ok(!result.stdout.includes("9001"));
+  });
+});
+test("in-budget top-level array is a malformed completed envelope, not a proposal batch", async () => {
+  await withServer("top-array", () => {
+    const result = decide();
+    assert.equal(result.status, 0);
+    assert.deepEqual(JSON.parse(result.stdout), { version: 2, kind: "policy-output-fault", reason: "envelope" });
+    assert.equal(JSON.parse(result.stderr).eval_count, 17);
+  });
+});
+test("trial CLI counts a completed malformed reply, then invalidates an over-budget batch", async () => {
   await withServer("late", () => {
     const result = spawnSync(process.execPath, [adapter, "trial", "bootstrap", "42", model, digest], { encoding: "utf8", timeout: 10000 });
     assert.equal(result.status, 1);
     const report = JSON.parse(result.stdout);
     assert.equal(report.status, "invalid");
-    assert.equal(report.monthsCompleted, 1);
-    assert.equal(report.adapter.protocol, "ollama-local-v2");
-    assert.equal(report.adapter.guardFailure, "invalid-model-batch");
+    assert.equal(report.monthsCompleted, 2);
+    assert.equal(report.adapter.protocol, "ollama-local-v3");
+    assert.equal(report.adapter.guardFailure, "model-action-budget");
+    assert.deepEqual(report.policyOutputFaults, { source: "verified-model-reply", months: 1, json: 1, envelope: 0, forfeitedSlots: 4 });
     assert.ok(!result.stdout.includes("not JSON"));
-    assert.equal(report.compute.policyInvocations, 2);
-    assert.equal(report.adapter.receipts, 1);
-    assert.equal(report.adapter.reportedAcceptedGenerationMetrics.eval_count, 17);
+    assert.equal(report.compute.policyInvocations, 3);
+    assert.equal(report.adapter.receipts, 2);
+    assert.equal(report.adapter.reportedAcceptedGenerationMetrics.eval_count, 34);
     assert.ok(!Object.hasOwn(report, "trial"));
   });
 });
@@ -95,7 +113,7 @@ test("full 240-month model-adapter trial through real mock HTTP preserves bounde
     const result = runOllamaTrial({ scenario: "bootstrap", seed: 42, model, digest, totalMs: 300000 });
     assert.equal(result.status, "complete", JSON.stringify(result));
     assert.equal(result.monthsCompleted, 240);
-    assert.equal(result.adapter.protocol, "ollama-local-v2");
+    assert.equal(result.adapter.protocol, "ollama-local-v3");
     assert.equal(result.adapter.guardFailure, null);
     assert.equal(result.adapter.receipts, 240);
     assert.equal(result.adapter.reportedAcceptedGenerationMetrics.eval_count, 17 * 240);
@@ -109,5 +127,9 @@ test("full 240-month model-adapter trial through real mock HTTP preserves bounde
     assert.equal(result.trial.actions.rejected, 3);
     assert.equal(result.trial.actions.consumed, 4);
     assert.equal(result.trial.actions.overBudget, 0);
+    assert.equal(result.version, 2);
+    assert.deepEqual(result.policyOutputFaults, { source: "verified-model-reply", months: 3, json: 1, envelope: 2, forfeitedSlots: 12 });
+    assert.equal(result.totalConsumedSlots, 16);
+    assert.ok(!JSON.stringify(result).includes("not JSON"));
   });
 });

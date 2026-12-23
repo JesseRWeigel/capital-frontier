@@ -21,7 +21,7 @@ const isRecord = value => !!value && typeof value === "object" && !Array.isArray
 const GUARD_CODES = new Set(["invalid-model-pin", "local-timeout", "local-http-status", "local-response-limit",
   "local-response-failed", "invalid-local-json", "local-request-failed", "invalid-local-model-list",
   "local-model-not-installed", "local-model-pin-mismatch", "invalid-adapter-input", "prompt-byte-limit",
-  "invalid-model-batch", "local-model-not-confirmed", "incomplete-local-generation", "invalid-provider-metrics",
+  "invalid-model-batch", "model-action-budget", "local-model-not-confirmed", "incomplete-local-generation", "invalid-provider-metrics",
   "reported-token-limit", "adapter-input-limit", "invalid-adapter-command"]);
 class AdapterFailure extends Error {
   constructor(code) { super(code); this.code = code; }
@@ -101,14 +101,20 @@ function makePrompt(input) {
 }
 
 function validateBatch(content, actionBudget) {
+  const fault = reason => ({ version: 2, kind: "policy-output-fault", reason });
   let batch;
-  try { batch = JSON.parse(content); } catch { fail("invalid-model-batch"); }
+  try { batch = JSON.parse(content); } catch { return fault("json"); }
+  if ((Array.isArray(batch) && batch.length > actionBudget) ||
+      (isRecord(batch) && Array.isArray(batch.actions) && batch.actions.length > actionBudget)) {
+    fail("model-action-budget");
+  }
   if (!isRecord(batch) || Object.keys(batch).length !== 2 || batch.version !== 1 ||
-      !Array.isArray(batch.actions) || batch.actions.length > actionBudget) fail("invalid-model-batch");
+      !Array.isArray(batch.actions)) return fault("envelope");
   // As with other bounded policy adapters, each individual proposal consumes
   // a slot. The trusted scorer validates the action and rejects malformed
   // arguments, unknown names, model-declared scores, and clock advances.
-  // A broken envelope or excess batch still invalidates the entire trial.
+  // A parsed excess batch invalidates the whole trial; an otherwise malformed
+  // completed model envelope becomes an explicit no-op fault.
   return batch;
 }
 
@@ -137,9 +143,9 @@ async function decide(input, model, digest) {
   }
   if (metrics.eval_count < 1 || metrics.eval_count > NUM_PREDICT ||
       metrics.prompt_eval_count < 1 || metrics.prompt_eval_count + metrics.eval_count > NUM_CTX) fail("reported-token-limit");
-  const batch = validateBatch(response.message.content, input.actionBudget);
   // Detect mutable tag changes during the request; does not authenticate the server.
   verifyTag(await request("/api/tags", undefined, deadline), model, digest);
+  const batch = validateBatch(response.message.content, input.actionBudget);
   return { batch, receipt: { version: 1, model, digest, ...metrics } };
 }
 
@@ -161,7 +167,7 @@ function runOllamaTrial({ scenario, seed, model, digest, totalMs = 3600000, perM
   let receipts = 0;
   let guardFailure = null;
   const result = runSubprocessTrial({ scenario, seed, command: process.execPath,
-    args: [__filename, "decide", model, digest], totalMs, perMonthMs,
+    args: [__filename, "decide", model, digest], totalMs, perMonthMs, trustedModelOutput: true,
     collectFailure(stderr) {
       const diagnostic = JSON.parse(stderr);
       if (isRecord(diagnostic) && Object.keys(diagnostic).length === 2 && diagnostic.version === 1 &&
@@ -178,7 +184,7 @@ function runOllamaTrial({ scenario, seed, model, digest, totalMs = 3600000, perM
       for (const key of REPORTED_COUNTS) totals[key] += receipt[key];
       receipts++;
     } });
-  return { ...result, adapter: { protocol: "ollama-local-v2", model, digest, guardFailure,
+  return { ...result, adapter: { protocol: "ollama-local-v3", model, digest, guardFailure,
     numPredict: NUM_PREDICT, numCtx: NUM_CTX, requestMs: REQUEST_MS, receipts,
     reportedAcceptedGenerationMetrics: totals } };
 }
