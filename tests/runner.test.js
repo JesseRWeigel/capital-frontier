@@ -54,6 +54,8 @@ test("baseline policy comparison repeats complete paired trials on the same pric
     assert.match(a.marketPathSha256, /^[a-f0-9]{64}$/);
     assert.equal(a.marketPathSha256, b.marketPathSha256);
     assert.equal(a.terminal.marketModelVersion, 2);
+    assert.equal(a.terminal.businessValuationVersion, 1);
+    assert.equal(b.terminal.businessValuationVersion, 1);
     assert.equal(a.actions.attempted, 0);
     assert.ok(b.actions.successful > 0 && b.actions.successful <= 240);
     assert.equal(b.actions.rejected, 0);
@@ -124,4 +126,27 @@ test("market path fingerprint includes all public snapshots and remains independ
     if (month < E.GAME_MONTHS) session.step(action("advanceMonth"));
   }
   assert.equal(passive.marketPathSha256, createHash("sha256").update(snapshots.join("\n") + "\n").digest("hex"));
+});
+
+test("same-month business flipping cannot generate cash across a matched full campaign", () => {
+  const options = { scenario: "bootstrap", seed: 42, actionBudget: 4 };
+  const passive = runTrial({ ...options, policy: cashOnly });
+  const active = runTrial({ ...options, policy(ctx) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const before = JSON.parse(ctx.observe());
+      if (before.cash < 18000 * 1.04) break;
+      assert.equal(JSON.parse(ctx.request(action("buyBusiness", "detailing"))).ok, true);
+      const id = JSON.parse(ctx.observe()).businesses[0].id;
+      assert.equal(JSON.parse(ctx.request(action("sellBusiness", id))).ok, true);
+      const after = JSON.parse(ctx.observe());
+      assert.equal(after.monthsElapsed, before.monthsElapsed);
+      assert.ok(after.cash < before.cash);
+      assert.ok(after.netWorth < before.netWorth);
+    }
+  }});
+  assert.equal(active.terminal.monthsElapsed, 240);
+  assert.equal(active.terminal.businessValuationVersion, 1);
+  assert.equal(active.marketPathSha256, passive.marketPathSha256);
+  assert.ok(active.actions.successful > 0);
+  assert.ok(active.terminal.terminalNetWorth < passive.terminal.terminalNetWorth);
 });

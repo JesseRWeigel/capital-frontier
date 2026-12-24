@@ -41,7 +41,7 @@ Bracket thresholds and the standard deduction grow by a modeled 2% annually. The
 
 ## Businesses
 
-Business revenue is influenced by scale, health, real growth, technology exposure, labor pressure, energy pressure, and operating noise. Profit can be distributed or reinvested. Valuation is based on annualized operating profit and a business-specific multiple, subject to a minimum recovery value.
+Business revenue is influenced by scale, health, real growth, technology exposure, labor pressure, energy pressure, and operating noise. Profit can be distributed or reinvested. A newly opened company is marked at its startup capital cost, excluding the 4% formation expense. An expansion initially adds only its actual paid capital cost to the carrying mark. Each completed operating month refreshes an appraisal that blends invested capital (excluding formation costs, capped at the mature appraisal) toward the existing annualized modeled operating profit multiple over twelve months. The mature appraisal retains the 35% minimum recovery estimate. This is a stylized recognition of operating history, not a guarantee of a sale price; 6% brokerage and legal costs still reduce sale proceeds. No immediate opening or expansion can create a positive marked-value gain simply by committing cash. Existing saves without a carrying mark use elapsed operating age for their first appraisal; mature holdings retain the previous multiple, and later operations update the mark normally.
 
 ## Property
 
@@ -151,7 +151,11 @@ complete report uses nominal, simulated dollars:
   to aid interpretation. Use the same starting scenario/seed set for comparisons.
 
 A complete report also includes `marketModelVersion: 2` to distinguish this
-common-price protection convention from earlier results. The report is
+common-price protection convention from earlier results, and
+`businessValuationVersion: 1` for the operating-history appraisal above.
+Older reports without the latter field use immediate mature business marks;
+do not compare their business allocation results directly with new trials.
+The report is
 repeatable and does not change the actual session or its final observation. It is a terminal accounting convention, not a complete
 liquidation, a risk-adjusted return metric, or a real investment performance
 measure. The Node-only trusted baseline driver below explicitly budgets action
