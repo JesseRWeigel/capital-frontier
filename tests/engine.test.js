@@ -47,6 +47,89 @@ test("forced liquidation restores maintenance ratio after a crash", () => {
   assert.ok(status.ratio >= 0.299 || status.collateral === 0);
 });
 
+test("opening and closing a business before any operations cannot mint cash", () => {
+  for (const create of [E.createGame, E.createBenchmarkGame]) {
+    const state = create("bootstrap", 42);
+    const initialCash = state.cash;
+    const initialWorth = E.netWorth(state);
+    assert.equal(E.buyBusiness(state, "detailing").ok, true);
+    const spec = E.getBusiness("detailing");
+    assert.equal(E.businessValue(state), spec.cost);
+    assert.equal(E.netWorth(state), initialWorth - spec.cost * 0.04);
+    assert.equal(E.sellBusiness(state, state.businesses[0].id).ok, true);
+    assert.equal(state.monthsElapsed, 0);
+    assert.ok(Math.abs(state.cash - (initialCash - spec.cost * 0.10)) < 1e-7);
+    assert.ok(state.cash < initialCash);
+  }
+});
+
+test("each business type has no opening, expansion or sale arbitrage", () => {
+  const D = require("../data.js");
+  for (const spec of D.BUSINESSES) {
+    const state = E.createGame("bootstrap", 42);
+    state.year = spec.unlockYear;
+    state.cash = spec.cost * 20; // independent high-capital fixture for every unlocked company
+    const initialCash = state.cash;
+    assert.equal(E.buyBusiness(state, spec.id).ok, true);
+    const owned = state.businesses[0];
+    const postBuy = E.netWorth(state);
+    for (let i = 0; i < 3; i++) {
+      assert.equal(E.upgradeBusiness(state, owned.id).ok, true);
+      assert.equal(E.netWorth(state), postBuy, spec.id);
+    }
+    assert.equal(E.sellBusiness(state, owned.id).ok, true);
+    assert.ok(state.cash < initialCash, spec.id);
+  }
+});
+
+test("operating months establish earnings-based valuations and expansion cannot instantly increase net worth", () => {
+  const state = E.createGame("bootstrap", 42);
+  const spec = E.getBusiness("detailing");
+  assert.equal(E.buyBusiness(state, spec.id).ok, true);
+  const owned = state.businesses[0];
+  E.advanceMonth(state);
+  const mature = () => Math.max(spec.cost * 0.35, spec.monthlyRevenue * 12 * spec.margin * owned.scale * owned.health * spec.multiple);
+  const book = () => Math.min(mature(), owned.basis - spec.cost * 0.04);
+  assert.ok(Math.abs(E.businessValue(state) - (book() + (mature() - book()) / 12)) < 1e-7);
+  assert.ok(E.businessValue(state) < mature());
+  for (let i = 1; i < 12; i++) E.advanceMonth(state);
+  assert.equal(state.monthsElapsed, 12);
+  assert.equal(E.businessValue(state), mature());
+  const before = E.netWorth(state);
+  // Prior operating losses must not make an expansion an immediate wealth or cash source.
+  owned.lastProfit = -2000;
+  const directSale = E.deepClone(state);
+  assert.equal(E.sellBusiness(directSale, owned.id).ok, true);
+  assert.equal(E.upgradeBusiness(state, owned.id).ok, true);
+  assert.equal(E.netWorth(state), before);
+  const expansionSale = E.deepClone(state);
+  assert.equal(E.sellBusiness(expansionSale, owned.id).ok, true);
+  assert.ok(expansionSale.cash < directSale.cash);
+  const mark = E.businessValue(state);
+  E.advanceMonth(state);
+  assert.equal(E.businessValue(state), mature());
+  assert.notEqual(E.businessValue(state), mark);
+});
+
+test("legacy business saves adopt age-aware marks and mature businesses retain the earnings multiple", () => {
+  const s = E.createGame("bootstrap", 42);
+  const spec = E.getBusiness("detailing");
+  assert.equal(E.buyBusiness(s, spec.id).ok, true);
+  delete s.businesses[0].markedValue; // emulate the existing v1 save schema
+  const initial = E.hydrate(E.serialize(s));
+  assert.equal(E.businessValue(initial), spec.cost);
+  const mature = E.hydrate(E.serialize(s));
+  mature.monthsElapsed = mature.businesses[0].boughtAt + 12;
+  const business = mature.businesses[0];
+  const oldValue = Math.max(spec.cost * 0.35, spec.monthlyRevenue * 12 * spec.margin * business.scale * business.health * spec.multiple);
+  assert.equal(E.businessValue(mature), oldValue);
+  const before = E.netWorth(mature);
+  assert.equal(E.upgradeBusiness(mature, business.id).ok, true);
+  assert.equal(E.netWorth(mature), before);
+  const copy = E.hydrate(E.serialize(mature));
+  assert.equal(E.businessValue(copy), E.businessValue(mature));
+});
+
 test("businesses and property generate operating records", () => {
   const state = E.createGame("bootstrap", 21);
   state.cash = 1000000;

@@ -254,12 +254,29 @@
     }, 0);
   }
 
+  function appraiseBusiness(spec, owned, operatingMonths) {
+    const annualProfit = spec.monthlyRevenue * 12 * spec.margin * owned.scale * owned.health;
+    const matureValue = Math.max(spec.cost * 0.35, annualProfit * spec.multiple);
+    // A startup's modeled earnings multiple is not earned goodwill on day one.
+    // Formation costs are sunk; interpolate from capital at risk over one year
+    // of operation, retaining the established multiple at full maturity.
+    const investedValue = Math.min(matureValue, Math.max(0, owned.basis - spec.cost * 0.04));
+    const maturity = clamp(operatingMonths / 12, 0, 1);
+    return maturity === 1 ? matureValue : investedValue + (matureValue - investedValue) * maturity;
+  }
+
+  function markedBusinessValue(state, spec, owned) {
+    // Existing v1 saves have no carrying mark. Their elapsed operating age
+    // recovers the appropriate appraisal without changing save compatibility.
+    return Number.isFinite(owned.markedValue)
+      ? owned.markedValue
+      : appraiseBusiness(spec, owned, elapsedSince(owned.boughtAt, state));
+  }
+
   function businessValue(state) {
     return state.businesses.reduce((sum, owned) => {
       const spec = getBusiness(owned.type);
-      if (!spec) return sum;
-      const annualProfit = spec.monthlyRevenue * 12 * spec.margin * owned.scale * owned.health;
-      return sum + Math.max(spec.cost * 0.35, annualProfit * spec.multiple);
+      return sum + (spec ? markedBusinessValue(state, spec, owned) : 0);
     }, 0);
   }
 
@@ -351,7 +368,7 @@
     if (state.cash < setup) return { ok: false, message: "You need the purchase price plus 4% setup liquidity." };
     const owned = {
       id: uid(state, "biz"), type: businessId, boughtAt: state.monthsElapsed,
-      basis: setup, scale: 1, health: 1, reinvest: 0.1, lastProfit: 0, lifetimeProfit: 0
+      basis: setup, markedValue: spec.cost, scale: 1, health: 1, reinvest: 0.1, lastProfit: 0, lifetimeProfit: 0
     };
     state.businesses.push(owned);
     state.cash -= setup;
@@ -369,6 +386,9 @@
     const spec = getBusiness(owned.type);
     const cost = spec.cost * (0.42 + owned.scale * 0.18);
     if (state.cash < cost) return { ok: false, message: "Insufficient cash for this expansion." };
+    // Before the new capacity has operated, an expansion only converts
+    // cash into committed capital; it cannot create immediate marked gains.
+    owned.markedValue = markedBusinessValue(state, spec, owned) + cost;
     state.cash -= cost;
     owned.basis += cost;
     owned.scale *= 1.5;
@@ -644,6 +664,8 @@
         owned.health = clamp(owned.health - 0.12, 0.45, 1.2);
         log(state, "warning", `${spec.name}: operating setback`, "A customer loss, repair, or compliance cost hit cash flow.", -setback);
       }
+      // The operating month completes before the calendar counter increments.
+      owned.markedValue = appraiseBusiness(spec, owned, elapsedSince(owned.boughtAt, state) + 1);
     });
   }
 

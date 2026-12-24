@@ -102,7 +102,12 @@ test("terminal wealth retains the ordinary marked assets and liabilities, separa
   const stock = o.portfolio.vti.units * o.prices.vti;
   const business = o.businesses.reduce((total, owned) => {
     const spec = o.businessTypes.find(spec => spec.id === owned.type);
-    return total + Math.max(spec.cost * 0.35, spec.monthlyRevenue * 12 * spec.margin * owned.scale * owned.health * spec.multiple);
+    const mature = Math.max(spec.cost * 0.35, spec.monthlyRevenue * 12 * spec.margin * owned.scale * owned.health * spec.multiple);
+    const invested = Math.min(mature, owned.basis - spec.cost * 0.04);
+    const maturity = Math.min(1, (o.monthsElapsed - owned.boughtAt) / 12);
+    const marked = invested + (mature - invested) * maturity;
+    assert.ok(Math.abs(owned.markedValue - marked) < 1e-7);
+    return total + marked;
   }, 0);
   const property = o.properties.reduce((total, item) => total + item.value - item.mortgage, 0);
   const debt = o.loans.reduce((total, loan) => total + loan.principal, 0) + o.consumerDebt + o.marginLoan;
