@@ -13,8 +13,58 @@ let browser;
   browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_EXECUTABLE_PATH || "/usr/bin/google-chrome",
     headless: true,
-    args: ["--no-sandbox", "--disable-gpu"]
+    args: ["--no-sandbox", "--disable-gpu", "--mute-audio"]
   });
+  // Reproduce fractional orders using normal user controls, both desktop and
+  // actual touch input. An exact full sell cannot leave stranded broker dust.
+  for (const touch of [false, true]) {
+    const context = await browser.newContext({ viewport: touch
+      ? { width: 390, height: 844 } : { width: 1440, height: 1000 },
+      hasTouch: touch, isMobile: touch });
+    await context.addInitScript(() => localStorage.setItem("capital-frontier-sound", "off"));
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    const click = (selector) => touch ? page.locator(selector).tap() : page.locator(selector).click();
+    const persisted = () => page.evaluate(() => JSON.parse(localStorage.getItem("capital-frontier-save-v1")));
+    await page.goto("http://127.0.0.1:4173", { waitUntil: "networkidle" });
+    await click("#start-game");
+    await click('[data-action="begin-plan"]');
+    const trade = async () => click('[data-action="open-trade"][data-asset="vti"]');
+    const order = async (amount) => {
+      await page.locator("#trade-amount").fill(amount);
+      await click('[data-action="submit-trade"]');
+    };
+    await trade(); await order("1234.56");
+    await trade(); await click('[data-trade-side="sell"]');
+    const max = page.locator('[data-quick-amount="max"]');
+    await click('[data-quick-amount="max"]');
+    assert.equal(await max.textContent(), "Sell all");
+    assert.equal(await max.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("#trade-amount").inputValue(), "1233.56");
+    await click('[data-action="submit-trade"]');
+    assert.equal((await persisted()).portfolio.vti, undefined);
+    await trade(); await order("1234.56");
+    await trade(); await click('[data-trade-side="sell"]');
+    await click('[data-quick-amount="max"]');
+    await page.locator("#trade-amount").fill("1233");
+    assert.equal(await max.getAttribute("aria-pressed"), "false");
+    await click('[data-action="submit-trade"]');
+    const partial = await persisted();
+    assert.ok(partial.portfolio.vti.units > 0, "editing Sell all makes it an ordinary partial order");
+    await trade(); await click('[data-trade-side="sell"]');
+    await click('[data-quick-amount="max"]');
+    await click('[data-action="submit-trade"]');
+    const dustExit = await persisted();
+    assert.equal(dustExit.portfolio.vti, undefined);
+    assert.equal(dustExit.cash, partial.cash, "sub-dollar fee never creates negative proceeds");
+    await page.reload({ waitUntil: "networkidle" });
+    await click("#continue-game");
+    assert.equal((await persisted()).portfolio.vti, undefined);
+    assert.deepEqual(pageErrors, []);
+    await context.close();
+  }
+
   // A focused native button must receive Space, rather than advancing the
   // economy behind the user's back. The turn shortcut still works on the game.
   const keyboardContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });

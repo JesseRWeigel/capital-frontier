@@ -26,6 +26,32 @@ test("buy and sell preserve balance-sheet value apart from execution costs", () 
   assert.equal(Object.keys(state.portfolio).length, 0);
 });
 
+test("explicit full liquidation closes dust without negative proceeds", () => {
+  for (const create of [E.createGame, E.createBenchmarkGame]) {
+    const state = create("bootstrap", 42);
+    assert.equal(E.buyAsset(state, "vti", 1234.56).ok, true);
+    assert.equal(E.sellAsset(state, "vti", 1233).ok, true);
+    const before = state.cash;
+    const residualBasis = state.portfolio.vti.costBasis;
+    assert.equal(E.sellAsset(state, "vti", 0.1).ok, false, "ordinary partial order remains below minimum");
+    assert.equal(E.sellAsset(state, "vti", "all").ok, true);
+    assert.equal(state.portfolio.vti, undefined);
+    assert.equal(state.cash, before, "fee capped at tiny gross");
+    assert.ok(Math.abs(state.taxes[state.year].shortGains -
+      ((1233 - 1) - (1234.56 - residualBasis) - residualBasis)) < 1e-6);
+  }
+});
+
+test("explicit full liquidation retains normal fees and cash proceeds", () => {
+  const state = E.createGame("bootstrap", 42);
+  assert.equal(E.buyAsset(state, "vti", 100).ok, true);
+  assert.equal(E.sellAsset(state, "vti", 90).ok, true);
+  const before = state.cash;
+  assert.equal(E.sellAsset(state, "vti", "all").ok, true);
+  assert.equal(state.portfolio.vti, undefined);
+  assert.ok(Math.abs(state.cash - before - 8) < 1e-6);
+});
+
 test("initial margin capacity is limited to half eligible collateral", () => {
   const state = E.createGame("bootstrap", 11);
   E.buyAsset(state, "vti", 50000);

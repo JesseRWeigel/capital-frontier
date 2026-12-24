@@ -55,7 +55,9 @@ test("baseline policy comparison repeats complete paired trials on the same pric
     assert.equal(a.marketPathSha256, b.marketPathSha256);
     assert.equal(a.terminal.marketModelVersion, 2);
     assert.equal(a.terminal.businessValuationVersion, 1);
+    assert.equal(a.terminal.assetExecutionVersion, 1);
     assert.equal(b.terminal.businessValuationVersion, 1);
+    assert.equal(b.terminal.assetExecutionVersion, 1);
     assert.equal(a.actions.attempted, 0);
     assert.ok(b.actions.successful > 0 && b.actions.successful <= 240);
     assert.equal(b.actions.rejected, 0);

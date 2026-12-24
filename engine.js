@@ -347,10 +347,11 @@
     if (!asset || !holding) return { ok: false, message: "You do not own that asset." };
     const marketValue = holding.units * state.prices[assetId];
     const gross = dollars === "all" ? marketValue : Math.min(Number(dollars), marketValue);
-    if (!Number.isFinite(gross) || gross < 25) return { ok: false, message: "Order is too small." };
+    if (!Number.isFinite(gross) || gross <= 0 || (dollars !== "all" && gross < 25)) return { ok: false, message: "Order is too small." };
     const fraction = gross / marketValue;
     const basis = holding.costBasis * fraction;
-    const fee = Math.max(1, gross * 0.0005);
+    // Closing a tiny residual is allowed explicitly, but fees cannot exceed its value.
+    const fee = Math.min(gross, Math.max(1, gross * 0.0005));
     const proceeds = gross - fee;
     const gain = proceeds - basis;
     holding.units *= 1 - fraction;

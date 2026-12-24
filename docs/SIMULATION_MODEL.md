@@ -154,7 +154,11 @@ A complete report also includes `marketModelVersion: 2` to distinguish this
 common-price protection convention from earlier results, and
 `businessValuationVersion: 1` for the operating-history appraisal above.
 Older reports without the latter field use immediate mature business marks;
-do not compare their business allocation results directly with new trials.
+do not compare their business allocation results directly with new trials. The
+`assetExecutionVersion: 1` field distinguishes explicit full liquidations of
+sub-$25 residual holdings; prior reports reject those exits. The $25 minimum
+for ordinary sell orders remains, and fees cannot exceed the tiny residual
+value. Compare policies only under the same execution rule.
 The report is
 repeatable and does not change the actual session or its final observation. It is a terminal accounting convention, not a complete
 liquidation, a risk-adjusted return metric, or a real investment performance
