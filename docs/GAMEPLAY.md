@@ -31,7 +31,7 @@ The **Next quarter** button advances up to three months but stops when an event 
 
 ## Public markets
 
-The Markets screen provides fractional dollar orders. Selling records realized gains or losses and classifies the holding period for taxes.
+The Markets screen provides fractional dollar orders. Selling records realized gains or losses and classifies the holding period for taxes. Choose Sell all to close the entire holding, including tiny fractional balances; editing its quoted amount returns to an ordinary dollar order, subject to the $25 sell minimum. Execution costs are capped at the value of a residual holding.
 
 - **Stocks:** productive ownership with growth and sentiment exposure
 - **Bonds:** income and duration exposure; longer bonds react more strongly to rate changes

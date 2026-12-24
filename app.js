@@ -16,6 +16,7 @@
   let activeLedger = "taxes";
   let tradeAssetId = null;
   let tradeSide = "buy";
+  let sellAllSelected = false;
   let soundEnabled = localStorage.getItem(SOUND_KEY) !== "off";
   let audioContext = null;
   let masterGain = null;
@@ -671,9 +672,18 @@
     if (tab === "markets") window.requestAnimationFrame(drawSparklines);
   }
 
+  function setSellAll(selected) {
+    sellAllSelected = selected;
+    const maxButton = $('[data-quick-amount="max"]');
+    maxButton.textContent = tradeSide === "sell" ? "Sell all" : "Max";
+    maxButton.setAttribute("aria-pressed", String(selected));
+    $('[data-action="submit-trade"]').textContent = selected ? "Place sell-all order" : "Place order";
+  }
+
   function openTrade(assetId) {
     tradeAssetId = assetId;
     tradeSide = "buy";
+    setSellAll(false);
     const asset = E.getAsset(assetId);
     $("#trade-title").textContent = asset.name;
     $("#trade-description").textContent = asset.description;
@@ -728,6 +738,7 @@
     const sideButton = event.target.closest("[data-trade-side]");
     if (sideButton) {
       tradeSide = sideButton.dataset.tradeSide;
+      setSellAll(false);
       $$("[data-trade-side]").forEach((button) => button.classList.toggle("active", button.dataset.tradeSide === tradeSide));
       sound("click"); return;
     }
@@ -736,8 +747,13 @@
       const quick = quickButton.dataset.quickAmount;
       if (quick === "max") {
         const holding = game.portfolio[tradeAssetId];
-        $("#trade-amount").value = Math.floor(tradeSide === "buy" ? Math.max(0, game.cash) : holding ? holding.units * game.prices[tradeAssetId] : 0);
-      } else $("#trade-amount").value = quick;
+        setSellAll(tradeSide === "sell");
+        $("#trade-amount").value = tradeSide === "buy" ? Math.floor(Math.max(0, game.cash))
+          : (holding ? holding.units * game.prices[tradeAssetId] : 0).toFixed(2);
+      } else {
+        setSellAll(false);
+        $("#trade-amount").value = quick;
+      }
       sound("click"); return;
     }
     const actionButton = event.target.closest("[data-action]");
@@ -748,7 +764,7 @@
     else if (action === "close-trade") closeTrade();
     else if (action === "submit-trade") {
       const amount = Number($("#trade-amount").value);
-      const result = tradeSide === "buy" ? E.buyAsset(game, tradeAssetId, amount) : E.sellAsset(game, tradeAssetId, amount);
+      const result = tradeSide === "buy" ? E.buyAsset(game, tradeAssetId, amount) : E.sellAsset(game, tradeAssetId, sellAllSelected ? "all" : amount);
       if (commit(result, "cash")) closeTrade();
     }
     else if (action === "buy-business") commit(E.buyBusiness(game, actionButton.dataset.business), "cash");
@@ -786,6 +802,8 @@
       renderScenarios(); render();
     }
   });
+
+  $("#trade-amount").addEventListener("input", () => setSellAll(false));
 
   document.addEventListener("change", (event) => {
     const control = event.target.closest('[data-action="reinvest"]');

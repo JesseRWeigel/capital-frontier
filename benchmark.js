@@ -118,6 +118,7 @@ function createBenchmarkSession(scenarioId, seed) {
       accountingVersion: 1,
       marketModelVersion: 2,
       businessValuationVersion: 1,
+      assetExecutionVersion: 1,
       scenario: state.scenario,
       monthsElapsed: state.monthsElapsed,
       initialNetWorth,

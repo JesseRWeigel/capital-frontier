@@ -378,6 +378,7 @@ main { width: min(1540px, 100%); margin: 0 auto; }
 .money-input input { width: 100%; height: 42px; padding: 8px; border: 0; outline: none; font-size: 18px; font-weight: 750; }
 .quick-amounts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 16px; }
 .quick-amounts button { min-height: 31px; background: var(--surface); border: 1px solid var(--line); cursor: pointer; font-size: 10px; }
+.quick-amounts button[aria-pressed="true"] { border-color: currentColor; font-weight: 800; }
 .end-panel { width: min(600px, 94vw); }
 .onboarding-panel { width: min(610px, 94vw); border-top-color: var(--gold); }
 .onboarding-steps { display: grid; gap: 9px; margin: 18px 0; padding: 0; list-style: none; }
