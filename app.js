@@ -638,7 +638,10 @@
   }
 
   function renderEnd() {
-    if (!game.finished) return;
+    if (!game.finished || game.pendingEvent || game.pendingOutcome) {
+      $("#end-modal").hidden = true;
+      return;
+    }
     const result = E.score(game);
     $("#end-summary").innerHTML = `<div class="end-score"><small>Allocator score</small><strong>${result.total.toLocaleString()}</strong><span>${esc(result.rank)}</span></div><div class="end-grid"><div><small>Net worth</small><strong>${money(E.netWorth(game), true)}</strong></div><div><small>Tax paid</small><strong>${money(game.stats.taxes, true)}</strong></div><div><small>Margin calls</small><strong>${game.stats.marginCalls}</strong></div></div>`;
     $("#end-modal").hidden = false;

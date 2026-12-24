@@ -520,3 +520,45 @@ test("futures liquidation retains losses beyond posted margin and available cash
   assert.ok(state.log.some((entry) => entry.title === "Futures position liquidated" && entry.amount < 0));
   assert.equal(state.bankruptcies, 0);
 });
+
+test("simultaneously matured deals retain every result in chronological dismissal order", () => {
+  for (const create of [E.createGame, E.createBenchmarkGame]) {
+    let state = create("bootstrap", 42);
+    const fleet = E.availableDeals(state).find(deal => deal.id === "fleet-contract");
+    assert.equal(E.takeDeal(state, fleet.key).ok, true);
+    const fleetId = state.opportunities[0].id;
+    E.advanceMonth(state);
+    const inventory = E.availableDeals(state).find(deal => deal.id === "inventory-lot");
+    assert.equal(E.takeDeal(state, inventory.key).ok, true);
+    const inventoryId = state.opportunities[1].id;
+    for (let i = 0; i < 3; i++) E.advanceMonth(state);
+    assert.equal(state.opportunities.length, 0);
+    if (create === E.createBenchmarkGame) {
+      assert.equal(state.pendingOutcome.id, inventoryId);
+      assert.equal(Object.hasOwn(state, "queuedOutcomes"), false);
+      E.dismissOutcome(state);
+      assert.equal(state.pendingOutcome, null);
+      continue;
+    }
+    assert.equal(state.pendingOutcome.id, fleetId);
+    assert.equal(state.queuedOutcomes.length, 1);
+    const cash = state.cash;
+    state = E.hydrate(E.serialize(state));
+    E.dismissOutcome(state);
+    assert.equal(state.pendingOutcome.id, inventoryId);
+    E.dismissOutcome(state);
+    assert.equal(state.pendingOutcome, null);
+    assert.equal(state.cash, cash);
+  }
+});
+
+test("legacy browser save with one pending outcome hydrates and dismisses normally", () => {
+  const state = E.createGame("bootstrap", 42);
+  state.pendingOutcome = { id: "legacy" };
+  delete state.queuedOutcomes;
+  const restored = E.hydrate(E.serialize(state));
+  assert.deepEqual(restored.queuedOutcomes, []);
+  assert.equal(restored.pendingOutcome.id, "legacy");
+  E.dismissOutcome(restored);
+  assert.equal(restored.pendingOutcome, null);
+});

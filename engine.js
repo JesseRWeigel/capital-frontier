@@ -161,6 +161,7 @@
       taxes: { [START_YEAR]: initialTaxLedger(START_YEAR) },
       pendingEvent: null,
       pendingOutcome: null,
+      queuedOutcomes: [],
       seenEvents: [],
       choices: [],
       log: [],
@@ -197,6 +198,7 @@
     }
     const state = createGame(scenarioId, seed);
     state.benchmarkMarketSeed = (seed ^ 0x9e3779b9) >>> 0;
+    delete state.queuedOutcomes;
     return state;
   }
 
@@ -869,7 +871,7 @@
       recordGain(state, profit, elapsedSince(project.startedAt, state) + 1);
       state.knowledge = clamp(state.knowledge + (success ? 1 : 3), 0, 100);
       state.reputation = clamp(state.reputation + (success ? 3 : -1), 0, 100);
-      state.pendingOutcome = {
+      const outcome = {
         id: project.id,
         success,
         title: success ? `${project.name} pays off` : `${project.name} misses its target`,
@@ -881,7 +883,11 @@
         profit,
         lesson: success ? "A successful forecast matters only when it becomes a cash-generating transaction." : "Small experiments make being wrong survivable and informative."
       };
-      log(state, success ? "opportunity" : "warning", state.pendingOutcome.title, state.pendingOutcome.body, payout);
+      // The published benchmark exposes only the last outcome of a turn.
+      // Queue individual dialogs in the browser without changing that protocol.
+      if (state.benchmarkMarketSeed === undefined && state.pendingOutcome) state.queuedOutcomes.push(outcome);
+      else state.pendingOutcome = outcome;
+      log(state, success ? "opportunity" : "warning", outcome.title, outcome.body, payout);
     });
     state.opportunities = active;
   }
@@ -1113,7 +1119,7 @@
   }
 
   function dismissOutcome(state) {
-    state.pendingOutcome = null;
+    state.pendingOutcome = state.queuedOutcomes?.shift() || null;
   }
 
   function enforceMargin(state) {
@@ -1241,6 +1247,7 @@
     if (state.finished) return { ok: false, message: "The 20-year scenario is complete." };
     state.pendingEvent = null;
     state.pendingOutcome = null;
+    if (state.benchmarkMarketSeed === undefined) state.queuedOutcomes = [];
     processIncome(state);
     processBusinesses(state);
     processProperties(state);
@@ -1317,6 +1324,7 @@
     state.takenDeals ||= [];
     state.shockShield ||= { strength: 0, months: 0 };
     state.pendingOutcome ||= null;
+    if (state.benchmarkMarketSeed === undefined && !Array.isArray(state.queuedOutcomes)) state.queuedOutcomes = [];
     state.businesses.forEach((owned) => { if (!owned.eventBoost) owned.eventBoost = null; });
     if (state.pendingEvent && !state.pendingEvent.choices) state.pendingEvent.choices = buildEventChoices(state, state.pendingEvent);
     return state;
