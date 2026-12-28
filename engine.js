@@ -1143,7 +1143,9 @@
       holding.units *= 1 - fraction;
       holding.costBasis -= basis;
       if (holding.units < 1e-8) delete state.portfolio[id];
-      recordGain(state, sale - basis, elapsedSince(holding.firstBought, state));
+      // Forced sales settle at the newly completed market month, before
+      // the campaign counter increments. Match voluntary sales at that date.
+      recordGain(state, sale - basis, elapsedSince(holding.firstBought, state) + 1);
       proceeds += sale;
       remaining -= sale;
     });
