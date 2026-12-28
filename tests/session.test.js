@@ -70,3 +70,24 @@ test("all state-changing actions are rejected once a session ends", () => {
     assert.equal(s.observe(), before);
   }
 });
+
+test("a natural margin call in month twelve records long-term rather than short-term loss", () => {
+  // Public deterministic regression fixture; no synthetic price/state edits.
+  const session = createBenchmarkSession("bootstrap", 318);
+  assert.equal(step(session, "buyAsset", "vti", 80000).ok, true);
+  assert.equal(step(session, "borrowMargin", 39900).ok, true);
+  for (let month = 1; month <= 11; month++) {
+    assert.equal(step(session, "advanceMonth").ok, true);
+    assert.equal(read(session).stats.marginCalls, 0);
+  }
+  const before = read(session);
+  assert.equal(step(session, "advanceMonth").ok, true);
+  const after = read(session);
+  assert.equal(after.monthsElapsed, 12);
+  assert.equal(after.stats.marginCalls, 1);
+  const gain = after.stats.realizedGains - before.stats.realizedGains;
+  assert.ok(gain < 0);
+  const ledger = after.taxes[after.date.year];
+  assert.equal(ledger.shortGains, before.taxes[after.date.year].shortGains);
+  assert.equal(ledger.longGains - before.taxes[after.date.year].longGains, gain);
+});

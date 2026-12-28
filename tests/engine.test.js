@@ -588,3 +588,27 @@ test("legacy browser save with one pending outcome hydrates and dismisses normal
   E.dismissOutcome(restored);
   assert.equal(restored.pendingOutcome, null);
 });
+
+test("margin liquidation uses the completed settlement month for the holding period", () => {
+  for (const create of [E.createGame, E.createBenchmarkGame]) {
+    for (const monthsHeld of [11, 12]) {
+      const state = create("bootstrap", 12);
+      assert.equal(E.buyAsset(state, "vti", 50000).ok, true);
+      for (let month = 1; month < monthsHeld; month++) E.advanceMonth(state);
+      const available = E.marginStatus(state).initialCapacity;
+      assert.equal(E.borrowMargin(state, Math.floor(available)).ok, true);
+      state.prices.vti *= 0.4; // Controlled collateral crash before monthly settlement.
+      const ledger = state.taxes[state.year];
+      const beforeShort = ledger.shortGains;
+      const beforeLong = ledger.longGains;
+      const beforeRealized = state.stats.realizedGains;
+      const beforeCalls = state.stats.marginCalls;
+      E.advanceMonth(state);
+      assert.equal(state.stats.marginCalls, beforeCalls + 1);
+      const gain = state.stats.realizedGains - beforeRealized;
+      assert.notEqual(gain, 0);
+      assert.equal(ledger.shortGains - beforeShort, monthsHeld < 12 ? gain : 0);
+      assert.equal(ledger.longGains - beforeLong, monthsHeld >= 12 ? gain : 0);
+    }
+  }
+});
