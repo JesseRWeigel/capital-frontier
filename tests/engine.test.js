@@ -667,3 +667,16 @@ test("automatic bankruptcy records the actual completed month in account history
     assert.equal(state.netWorthHistory.at(-1), E.netWorth(state));
   }
 });
+
+test("monthly wage withholding uses the same indexed deduction as tax assessment", () => {
+  for (const create of [E.createGame, E.createBenchmarkGame]) {
+    const state = create("bootstrap", 42);
+    while (state.year < E.START_YEAR + 1) assert.equal(E.advanceMonth(state).ok, true);
+    const gross = state.salary;
+    const year = state.year;
+    const annualFederal = E.progressiveTax(Math.max(0, gross * 12 - 16100 * 1.02), year);
+    const expected = annualFederal / 12 + gross * (0.0765 + 0.045);
+    assert.equal(E.advanceMonth(state).ok, true);
+    assert.ok(Math.abs(state.taxes[year].withheld - expected) < 1e-8);
+  }
+});

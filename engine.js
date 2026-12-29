@@ -222,9 +222,13 @@
     return tax;
   }
 
+  function modeledStandardDeduction(year) {
+    return 16100 * Math.pow(1.02, Math.max(0, year - START_YEAR));
+  }
+
   function calculateTax(ledger) {
     const inflationFactor = Math.pow(1.02, Math.max(0, ledger.year - START_YEAR));
-    const standardDeduction = 16100 * inflationFactor;
+    const standardDeduction = modeledStandardDeduction(ledger.year);
     const ordinary = ledger.wages + ledger.business + ledger.dividends + ledger.interest + ledger.shortGains - ledger.depreciation;
     const taxableOrdinary = Math.max(0, ordinary - standardDeduction);
     const federal = progressiveTax(taxableOrdinary, ledger.year);
@@ -608,7 +612,7 @@
   function processIncome(state) {
     const ledger = taxLedger(state);
     const gross = state.salary;
-    const annualizedFederal = progressiveTax(Math.max(0, gross * 12 - 16100), state.year) / 12;
+    const annualizedFederal = progressiveTax(Math.max(0, gross * 12 - modeledStandardDeduction(state.year)), state.year) / 12;
     const payroll = gross * 0.0765;
     const stateWithholding = gross * 0.045;
     const withholding = annualizedFederal + payroll + stateWithholding;
