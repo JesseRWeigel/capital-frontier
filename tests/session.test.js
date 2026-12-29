@@ -130,3 +130,15 @@ test("a benchmark bankruptcy cannot preserve a pre-discharge project for later p
   const outcome = read(session);
   assert.ok(!outcome.recentLog.some(entry => entry.title === project.name + " pays off" || entry.title === project.name + " misses its target"));
 });
+
+test("month-end benchmark history agrees with observed fresh-start balance after automatic discharge", () => {
+  const s = createBenchmarkSession("leveraged", 7);
+  const initial = read(s);
+  assert.equal(step(s, "openFuture", "btc", "long", initial.cash).ok, true);
+  assert.equal(step(s, "advanceMonth").ok, true);
+  const after = read(s);
+  assert.equal(after.bankruptcies, 1);
+  assert.equal(after.monthsElapsed, 1);
+  assert.deepEqual(after.netWorthHistory, [initial.netWorth, after.netWorth]);
+  assert.deepEqual(after.cashHistory, [initial.cash, after.cash]);
+});
