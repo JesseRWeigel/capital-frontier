@@ -630,3 +630,22 @@ test("ordinary campaign keeps the zero-cost event response selectable during a d
   assert.equal(state.cash, cash);
   assert.equal(state.pendingEvent, null);
 });
+
+test("bankruptcy surrenders pending project stakes rather than paying them to the fresh-start estate", () => {
+  for (const [create, seed, months] of [[E.createGame, 15, 1], [E.createBenchmarkGame, 1, 1]]) {
+    const state = create("leveraged", seed);
+    const deal = E.availableDeals(state).find(item => item.id === "land-option");
+    assert.equal(E.takeDeal(state, deal.key).ok, true);
+    assert.equal(E.openFuture(state, "btc", "long", state.cash).ok, true);
+    for (let i = 0; i < months; i++) assert.equal(E.advanceMonth(state).ok, true);
+    assert.ok(state.cash <= -10000);
+    assert.equal(state.opportunities.length, 1);
+    const project = state.opportunities[0];
+    assert.equal(E.fileBankruptcy(state).ok, true);
+    assert.equal(state.opportunities.length, 0);
+    assert.ok(state.takenDeals.includes(deal.key), "a discharge does not erase a prior commitment");
+    const restored = E.hydrate(E.serialize(state));
+    for (let i = 0; i < project.monthsRemaining; i++) E.advanceMonth(restored);
+    assert.ok(!restored.log.some(entry => entry.title === project.name + " pays off" || entry.title === project.name + " misses its target"));
+  }
+});

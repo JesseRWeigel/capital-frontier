@@ -67,7 +67,7 @@ Knowledge and reputation can improve success odds within capped limits. Project 
 
 ## Limitations
 
-The future technology events are plausible scenarios, not predictions. Bankruptcy, taxes, securities, derivatives, mortgages, and business operations are simplified substantially. The game should not be used to make real financial decisions.
+The future technology events are plausible scenarios, not predictions. Bankruptcy, taxes, securities, derivatives, mortgages, and business operations are simplified substantially. The game should not be used to make real financial decisions. In this simplified bankruptcy model, active illiquid project stakes are surrendered with no liquidation value or later payout; completed past outcomes and taken-deal history are retained.
 
 ## Benchmark mode (experimental engine API)
 

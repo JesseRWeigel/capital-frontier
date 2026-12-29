@@ -517,7 +517,7 @@
     $("#loan-console").innerHTML = `${loanRows || '<div class="empty-state"><p>No scheduled business loans.</p></div>'}<div class="button-row"><button class="primary" type="button" data-action="take-loan" data-amount="25000">Borrow $25K</button><button class="secondary" type="button" data-action="take-loan" data-amount="100000">Borrow $100K</button></div>`;
 
     const insolvent = E.netWorth(game) <= 0 || game.cash <= -10000;
-    $("#bankruptcy-console").innerHTML = `<div class="bankruptcy-copy"><p>This simplified Chapter 7 path liquidates market assets and businesses, retires secured claims, discharges unsecured balances, and preserves only a small fresh-start amount. Real exemptions and eligibility depend on state and personal facts.</p><button class="${insolvent ? "primary" : "secondary"}" type="button" data-action="bankruptcy" ${insolvent ? "" : "disabled"}>File simplified Chapter 7</button></div>`;
+    $("#bankruptcy-console").innerHTML = `<div class="bankruptcy-copy"><p>This simplified Chapter 7 path liquidates market assets and businesses, forfeits active project stakes, retires secured claims, discharges unsecured balances, and preserves only a small fresh-start amount. Real exemptions and eligibility depend on state and personal facts.</p><button class="${insolvent ? "primary" : "secondary"}" type="button" data-action="bankruptcy" ${insolvent ? "" : "disabled"}>File simplified Chapter 7</button></div>`;
   }
 
   function renderLedger() {
@@ -790,7 +790,7 @@
       else if (actionButton.dataset.guideTarget) switchTab(actionButton.dataset.guideTarget);
     }
     else if (action === "bankruptcy") {
-      if (window.confirm("Liquidate nonexempt assets and discharge eligible debt? This cannot be undone.")) commit(E.fileBankruptcy(game), "warning");
+      if (window.confirm("Liquidate nonexempt assets, forfeit active project stakes, and discharge eligible debt? This cannot be undone.")) commit(E.fileBankruptcy(game), "warning");
     }
     else if (action === "export-save") exportSave();
     else if (action === "new-game") {
