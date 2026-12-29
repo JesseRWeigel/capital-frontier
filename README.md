@@ -39,6 +39,13 @@ node tests/browser-smoke.cjs
 
 The engine suite covers taxes, amortization, transactions, margin calls, business and property cash flow, derivatives, deterministic campaigns, bankruptcy, event conditions, response choices, and Deal Board outcomes. The Playwright smoke test covers the complete browser flow at desktop and mobile widths.
 
+## Benchmark ownership under stress
+
+The offline `node benchmark-ownership.js` command compares fixed policies under
+matched modeled wage and business-demand shocks. Its report separates launch
+access, retained ownership, closures, bankruptcy and liquidity shortfalls. See
+[the report and assumptions](docs/SIMULATION_MODEL.md#matched-ownership-comparison-v1).
+
 ## Documentation
 
 - [Player guide](docs/GAMEPLAY.md)

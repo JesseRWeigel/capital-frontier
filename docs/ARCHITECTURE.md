@@ -78,3 +78,19 @@ Node CLI entry points and optional existing employment profile.
 `businessProfile` positional parameter; the object-based trial adapters
 accept `businessProfile` by name. No flags preserves the previous outputs.
 See [business stress model](SIMULATION_MODEL.md#optional-benchmark-business-demand-stress-v1).
+
+## Reproducing the ownership stress comparison
+
+The trusted, offline comparison runner uses the same monthly transaction
+scorer (four-action limit), but opts into evaluator-only ownership diagnostics.
+Run the full published 252-trial grid, or a single matched 28-trial case:
+
+```bash
+node benchmark-ownership.js > ownership-report.json
+node benchmark-ownership.js --scenario leveraged --seed 701
+```
+
+`runTrial({ scenario, seed, policy, reportOwnership: true })` also reports
+ownership and liquidity for other trusted policies. The default trial,
+subprocess and local-provider protocols remain unchanged. See [the report
+semantics](SIMULATION_MODEL.md#matched-ownership-comparison-v1).

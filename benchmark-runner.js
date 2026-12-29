@@ -5,7 +5,7 @@
 const { createHash } = require("node:crypto");
 const E = require("./engine.js");
 const Data = require("./data.js");
-const { createBenchmarkSession } = require("./benchmark.js");
+const { createBenchmarkSession, parseAction } = require("./benchmark.js");
 
 const DEFAULT_ACTION_BUDGET = 4;
 const round = (value, places = 2) => Math.round((value + Number.EPSILON) * 10 ** places) / 10 ** places;
@@ -19,7 +19,8 @@ function isAdvance(input) {
   try { return JSON.parse(input)?.name === "advanceMonth"; } catch { return false; }
 }
 
-function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET, employmentProfile, businessProfile }) {
+function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET, employmentProfile, businessProfile, reportOwnership = false }) {
+  if (typeof reportOwnership !== "boolean") throw new TypeError("reportOwnership must be boolean.");
   if (typeof policy !== "function") throw new TypeError("Expected a synchronous policy callback.");
   if (!Number.isInteger(actionBudget) || actionBudget < 1 || actionBudget > 50) {
     throw new RangeError("Action budget must be an integer from 1 through 50 per month.");
@@ -39,6 +40,14 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
   let maxDollars = 0;
   let maxFraction = 0;
   let nonpositiveMonths = 0;
+  // Evaluator-only diagnostics. They neither enter the policy observation nor
+  // change the prior default receipt, and count only executed actions.
+  let successfulLaunches = 0, voluntarySales = 0, firstLaunchMonth = null;
+  let negativeMonths = 0, negativeSpell = 0, longestNegativeSpell = 0;
+  let minimumMonthEndCash = Infinity;
+  if (reportOwnership && final.businesses.length !== 0) {
+    throw new Error("Ownership reporting requires a scenario starting without an operating business.");
+  }
 
   for (let month = 0; month < E.GAME_MONTHS; month++) {
     let used = 0;
@@ -60,8 +69,16 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
         const result = isAdvance(input)
           ? deny("Only the driver advances the benchmark clock.")
           : session.step(input);
-        if (JSON.parse(result).ok) actions.successful++;
-        else actions.rejected++;
+        if (JSON.parse(result).ok) {
+          actions.successful++;
+          if (reportOwnership) {
+            const actionName = parseAction(input)?.name;
+            if (actionName === "buyBusiness") {
+              successfulLaunches++;
+              firstLaunchMonth ??= month;
+            } else if (actionName === "sellBusiness") voluntarySales++;
+          }
+        } else actions.rejected++;
         return result;
       }
     });
@@ -82,8 +99,23 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
     maxDollars = Math.max(maxDollars, peak - final.netWorth);
     if (peak > 0) maxFraction = Math.max(maxFraction, (peak - final.netWorth) / peak);
     if (final.netWorth <= 0) nonpositiveMonths++;
+    if (reportOwnership) {
+      minimumMonthEndCash = Math.min(minimumMonthEndCash, final.cash);
+      if (final.cash < 0) {
+        negativeMonths++;
+        longestNegativeSpell = Math.max(longestNegativeSpell, ++negativeSpell);
+      } else negativeSpell = 0;
+    }
   }
 
+  const terminal = JSON.parse(session.result());
+  const activeBusinesses = final.businesses.length;
+  const exitedBusinesses = successfulLaunches - activeBusinesses;
+  const forcedWindDowns = terminal.businessStress?.forcedWindDowns ?? 0;
+  const bankruptcyExits = exitedBusinesses - forcedWindDowns - voluntarySales;
+  if (reportOwnership && (bankruptcyExits < 0 || (bankruptcyExits > 0 && !terminal.bankruptcies))) {
+    throw new Error("Ownership exit counts do not reconcile with completed transactions.");
+  }
   return {
     version: 1,
     scenario,
@@ -91,7 +123,15 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
     actionBudget,
     ...(employmentProfile === undefined ? {} : { employmentProfile }), ...(businessProfile === undefined ? {} : { businessProfile }),
     actions,
-    terminal: JSON.parse(session.result()),
+    terminal,
+    ...(reportOwnership ? { ownership: {
+      outcome: successfulLaunches === 0 ? "never-launched" : activeBusinesses > 0 ? "launched-active" : "launched-closed",
+      successfulLaunches, firstLaunchMonth, activeBusinesses, exitedBusinesses,
+      voluntarySales, forcedWindDowns, bankruptcyExits, bankruptcies: terminal.bankruptcies,
+      minimumMonthEndCash: round(minimumMonthEndCash),
+      negativeMonthEndCashMonths: negativeMonths,
+      longestNegativeCashSpellMonths: longestNegativeSpell
+    } } : {}),
     risk: {
       monthEndRawNetWorthDrawdownDollars: round(maxDollars),
       monthEndRawNetWorthDrawdownFraction: round(maxFraction, 8),
