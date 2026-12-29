@@ -680,3 +680,99 @@ test("monthly wage withholding uses the same indexed deduction as tax assessment
     assert.ok(Math.abs(state.taxes[year].withheld - expected) < 1e-8);
   }
 });
+
+test("repeat purchases retain their own acquisition month and FIFO basis across partial sales and saves", () => {
+  for (const create of [E.createGame, E.createBenchmarkGame]) {
+    let state = create("bootstrap", 42);
+    assert.equal(E.buyAsset(state, "vti", 10000).ok, true);
+    const older = { ...state.portfolio.vti };
+    for (let i = 0; i < 12; i++) E.advanceMonth(state);
+    state.prices.vti *= 1.3;
+    assert.equal(E.buyAsset(state, "vti", 5000).ok, true);
+    const recentUnits = state.portfolio.vti.units - older.units;
+    state = E.hydrate(E.serialize(state));
+    const gross = older.units * state.prices.vti;
+    const fee = Math.max(1, gross * 0.0005);
+    const ledger = state.taxes[state.year];
+    const preSaleCash = state.cash;
+    assert.equal(E.sellAsset(state, "vti", gross / 2).ok, true);
+    assert.ok(Math.abs(state.portfolio.vti.costBasis - 10000) < 1e-7);
+    assert.equal(state.portfolio.vti.firstBought, 0);
+    assert.equal(E.sellAsset(state, "vti", gross / 2).ok, true);
+    assert.ok(Math.abs(state.portfolio.vti.costBasis - 5000) < 1e-7);
+    assert.equal(state.portfolio.vti.firstBought, 12);
+    assert.ok(Math.abs(state.portfolio.vti.units - recentUnits) < 1e-7);
+    assert.ok(Math.abs(state.cash - preSaleCash - gross + fee) < 1e-7);
+    assert.ok(Math.abs(ledger.longGains - (gross - fee - 10000)) < 1e-7);
+    assert.equal(ledger.shortGains, 0);
+    const recentGross = recentUnits * state.prices.vti;
+    assert.equal(E.sellAsset(state, "vti", "all").ok, true);
+    assert.ok(Math.abs(ledger.shortGains - (recentGross - Math.max(1, recentGross * 0.0005) - 5000)) < 1e-7);
+    assert.equal(state.portfolio.vti, undefined);
+    assert.ok(Math.abs(state.stats.realizedGains - ledger.longGains - ledger.shortGains) < 1e-7);
+  }
+});
+
+test("forced margin sales allocate gains to old and new lots at the completed month", () => {
+  const state = E.createBenchmarkGame("bootstrap", 42);
+  assert.equal(E.buyAsset(state, "vti", 10000).ok, true);
+  const oldUnits = state.portfolio.vti.units;
+  for (let month = 0; month < 11; month++) E.advanceMonth(state);
+  assert.equal(E.buyAsset(state, "vti", 30000).ok, true);
+  const newUnits = state.portfolio.vti.units - oldUnits;
+  assert.equal(E.borrowMargin(state, Math.floor(E.marginStatus(state).initialCapacity)).ok, true);
+  // A severe deterministic collateral shock exhausts both lots.
+  state.prices.vti *= 0.1;
+  E.advanceMonth(state);
+  const price = state.prices.vti;
+  const ledger = state.taxes[state.year];
+  assert.equal(state.monthsElapsed, 12);
+  assert.equal(state.stats.marginCalls, 1);
+  assert.equal(state.portfolio.vti, undefined);
+  assert.ok(Math.abs(ledger.longGains - (oldUnits * price - 10000)) < 1e-7);
+  assert.ok(Math.abs(ledger.shortGains - (newUnits * price - 30000)) < 1e-7);
+  assert.ok(Math.abs(state.stats.realizedGains - ledger.longGains - ledger.shortGains) < 1e-7);
+});
+
+test("legacy aggregate holding is preserved, new lots are tracked and same-month buys coalesce", () => {
+  let state = E.createGame("bootstrap", 42);
+  assert.equal(E.buyAsset(state, "vti", 10000).ok, true);
+  delete state.portfolio.vti.lots;
+  const old = { ...state.portfolio.vti };
+  for (let month = 0; month < 12; month++) E.advanceMonth(state);
+  state = E.hydrate(E.serialize(state));
+  assert.equal(E.buyAsset(state, "vti", 1000).ok, true);
+  assert.equal(E.buyAsset(state, "vti", 2000).ok, true);
+  assert.deepEqual(state.portfolio.vti.lots[0], { units: old.units, costBasis: old.costBasis, boughtAt: old.firstBought });
+  assert.equal(state.portfolio.vti.lots.length, 2);
+  assert.equal(state.portfolio.vti.lots[1].costBasis, 3000);
+  assert.equal(state.portfolio.vti.lots[1].boughtAt, 12);
+  const gross = state.portfolio.vti.units * state.prices.vti;
+  const fee = Math.max(1, gross * 0.0005);
+  const oldGross = old.units * state.prices.vti;
+  assert.equal(E.sellAsset(state, "vti", "all").ok, true);
+  const ledger = state.taxes[state.year];
+  assert.ok(Math.abs(ledger.longGains - (oldGross * (gross - fee) / gross - 10000)) < 1e-7);
+  assert.ok(Math.abs(ledger.shortGains - ((gross - oldGross) * (gross - fee) / gross - 3000)) < 1e-7);
+});
+
+test("a partial sale spanning two lots preserves the unsold basis of the newer lot", () => {
+  const state = E.createGame("bootstrap", 42);
+  assert.equal(E.buyAsset(state, "vti", 10000).ok, true);
+  const oldUnits = state.portfolio.vti.units;
+  for (let i = 0; i < 12; i++) E.advanceMonth(state);
+  assert.equal(E.buyAsset(state, "vti", 20000).ok, true);
+  const newUnits = state.portfolio.vti.units - oldUnits;
+  state.prices.vti *= 1.2;
+  const gross = state.prices.vti * (oldUnits + newUnits / 2);
+  const proceeds = gross - Math.max(1, gross * 0.0005);
+  const oldProceeds = proceeds * oldUnits / (oldUnits + newUnits / 2);
+  const ledger = state.taxes[state.year];
+  assert.equal(E.sellAsset(state, "vti", gross).ok, true);
+  assert.ok(Math.abs(ledger.longGains - (oldProceeds - 10000)) < 1e-7);
+  assert.ok(Math.abs(ledger.shortGains - (proceeds - oldProceeds - 10000)) < 1e-7);
+  assert.equal(state.portfolio.vti.firstBought, 12);
+  assert.ok(Math.abs(state.portfolio.vti.units - newUnits / 2) < 1e-7);
+  assert.ok(Math.abs(state.portfolio.vti.costBasis - 10000) < 1e-7);
+  assert.equal(state.portfolio.vti.lots.length, 1);
+});

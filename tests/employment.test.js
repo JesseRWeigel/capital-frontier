@@ -20,7 +20,11 @@ test("opt-in employment reporting does not change baseline game or runner receip
   for (const scenario of ["bootstrap", "leveraged", "technologist"]) {
     for (const policy of [cashOnly, monthlyBroadMarket]) {
       const trial = runTrial({ scenario, seed: 113, policy });
-      baseline.trials.push(trial);
+      // These policies never sell spot assets, so their economics must stay
+      // byte-identical to the historical fixture apart from the explicit
+      // version marker for FIFO execution.
+      assert.equal(trial.terminal.assetExecutionVersion, 2);
+      baseline.trials.push({ ...trial, terminal: { ...trial.terminal, assetExecutionVersion: 1 } });
       const matched = runTrial({ scenario, seed: 113, policy, employmentProfile: control });
       assert.equal(matched.employmentProfile, control);
       assert.equal(matched.terminal.employmentStress.unemployedMonths, 0);

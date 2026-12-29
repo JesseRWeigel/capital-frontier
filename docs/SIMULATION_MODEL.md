@@ -155,10 +155,18 @@ common-price protection convention from earlier results, and
 `businessValuationVersion: 1` for the operating-history appraisal above.
 Older reports without the latter field use immediate mature business marks;
 do not compare their business allocation results directly with new trials. The
-`assetExecutionVersion: 1` field distinguishes explicit full liquidations of
-sub-$25 residual holdings; prior reports reject those exits. The $25 minimum
-for ordinary sell orders remains, and fees cannot exceed the tiny residual
-value. Compare policies only under the same execution rule.
+`assetExecutionVersion: 2` field distinguishes FIFO acquisition lots: a sale
+consumes the oldest units first, allocates net proceeds proportionately by
+units sold, and classifies each lot's gain or loss using its acquisition month
+and the game's existing 12-month threshold. Forced margin sales use the
+completed settlement month. New buys in the same simulated month coalesce;
+legacy saves preserve their aggregate basis and first acquisition date as a
+single lot because their separate purchase dates are unavailable. Aggregate
+holding fields are retained in observations. Version 1 supported explicit
+full liquidations of sub-$25 residual holdings but classified all sales by
+the first purchase's age at an averaged basis. The $25 minimum for ordinary
+sell orders remains, and fees cannot exceed the tiny residual value.
+Compare policies only under the same execution rule.
 The report is
 repeatable and does not change the actual session or its final observation. It is a terminal accounting convention, not a complete
 liquidation, a risk-adjusted return metric, or a real investment performance

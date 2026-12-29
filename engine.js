@@ -367,6 +367,49 @@
     state.stats.realizedGains += gain;
   }
 
+  // Older saves only stored an aggregate basis and earliest acquisition month.
+  // Keep that history as one legacy lot rather than guessing at unavailable dates.
+  function assetLots(holding) {
+    return holding.lots ||= holding.units > 0
+      ? [{ units: holding.units, costBasis: holding.costBasis, boughtAt: holding.firstBought }]
+      : [];
+  }
+
+  // Deterministic FIFO for both voluntary and forced sales. Allocate proceeds
+  // (net of execution costs) by units sold, then book each lot at its own age.
+  function consumeAssetLots(state, holding, fraction, proceeds, completedMonth = 0) {
+    const lots = assetLots(holding);
+    const soldUnits = holding.units * fraction;
+    let remainingUnits = soldUnits;
+    let remainingProceeds = proceeds;
+    let gain = 0;
+    const residual = [];
+    for (let index = 0; index < lots.length; index++) {
+      const lot = lots[index];
+      if (remainingUnits <= 0 && fraction !== 1) {
+        residual.push(lot);
+        continue;
+      }
+      // An explicit full sale consumes every lot without leaving float dust.
+      const units = fraction === 1 ? lot.units : Math.min(lot.units, remainingUnits);
+      const fullLot = units === lot.units;
+      const basis = fullLot ? lot.costBasis : lot.costBasis * units / lot.units;
+      const lotProceeds = index === lots.length - 1 || units >= remainingUnits
+        ? remainingProceeds : proceeds * units / soldUnits;
+      const lotGain = lotProceeds - basis;
+      recordGain(state, lotGain, elapsedSince(lot.boughtAt, state) + completedMonth);
+      gain += lotGain;
+      remainingUnits -= units;
+      remainingProceeds -= lotProceeds;
+      if (!fullLot) residual.push({ ...lot, units: lot.units - units, costBasis: lot.costBasis - basis });
+    }
+    holding.lots = residual;
+    holding.units = residual.reduce((sum, lot) => sum + lot.units, 0);
+    holding.costBasis = residual.reduce((sum, lot) => sum + lot.costBasis, 0);
+    if (residual.length) holding.firstBought = residual[0].boughtAt;
+    return gain;
+  }
+
   function buyAsset(state, assetId, dollars) {
     const asset = getAsset(assetId);
     dollars = Number(dollars);
@@ -378,9 +421,17 @@
     const invested = dollars - fee;
     const units = invested / state.prices[assetId];
     const current = state.portfolio[assetId] || { units: 0, costBasis: 0, firstBought: state.monthsElapsed };
+    const lots = assetLots(current);
+    const last = lots[lots.length - 1];
+    if (last?.boughtAt === state.monthsElapsed) {
+      last.units += units;
+      last.costBasis += dollars;
+    } else {
+      lots.push({ units, costBasis: dollars, boughtAt: state.monthsElapsed });
+    }
     current.units += units;
     current.costBasis += dollars;
-    current.firstBought = Math.min(current.firstBought, state.monthsElapsed);
+    current.firstBought = lots[0].boughtAt;
     state.portfolio[assetId] = current;
     state.cash -= dollars;
     state.actions += 1;
@@ -398,16 +449,12 @@
     const gross = dollars === "all" ? marketValue : Math.min(Number(dollars), marketValue);
     if (!Number.isFinite(gross) || gross <= 0 || (dollars !== "all" && gross < 25)) return { ok: false, message: "Order is too small." };
     const fraction = gross / marketValue;
-    const basis = holding.costBasis * fraction;
     // Closing a tiny residual is allowed explicitly, but fees cannot exceed its value.
     const fee = Math.min(gross, Math.max(1, gross * 0.0005));
     const proceeds = gross - fee;
-    const gain = proceeds - basis;
-    holding.units *= 1 - fraction;
-    holding.costBasis -= basis;
-    if (holding.units < 1e-8) delete state.portfolio[assetId];
+    const gain = consumeAssetLots(state, holding, fraction, proceeds);
+    if (holding.units === 0) delete state.portfolio[assetId];
     state.cash += proceeds;
-    recordGain(state, gain, elapsedSince(holding.firstBought, state));
     state.actions += 1;
     log(state, "trade", `Sold ${asset.symbol}`, `${gain >= 0 ? "Realized gain" : "Realized loss"} of $${Math.abs(Math.round(gain)).toLocaleString()}`, proceeds);
     return { ok: true, message: `Sold $${Math.round(gross).toLocaleString()} of ${asset.symbol}.` };
@@ -1247,13 +1294,10 @@
       const value = holding.units * state.prices[id];
       const sale = Math.min(value, remaining);
       const fraction = sale / value;
-      const basis = holding.costBasis * fraction;
-      holding.units *= 1 - fraction;
-      holding.costBasis -= basis;
-      if (holding.units < 1e-8) delete state.portfolio[id];
       // Forced sales settle at the newly completed market month, before
       // the campaign counter increments. Match voluntary sales at that date.
-      recordGain(state, sale - basis, elapsedSince(holding.firstBought, state) + 1);
+      consumeAssetLots(state, holding, fraction, sale, 1);
+      if (holding.units === 0) delete state.portfolio[id];
       proceeds += sale;
       remaining -= sale;
     });
