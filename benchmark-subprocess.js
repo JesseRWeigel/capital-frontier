@@ -21,7 +21,7 @@ class PolicyFailure extends Error {
 }
 
 function runSubprocessTrial({
-  scenario, seed, command, args = [], actionBudget = DEFAULT_ACTION_BUDGET,
+  scenario, seed, command, args = [], actionBudget = DEFAULT_ACTION_BUDGET, employmentProfile,
   perMonthMs = DEFAULT_PER_MONTH_MS, totalMs = DEFAULT_TOTAL_MS, collectReceipt, collectFailure, trustedModelOutput = false
 }) {
   if (typeof command !== "string" || !command || !Array.isArray(args) ||
@@ -61,6 +61,7 @@ function runSubprocessTrial({
     scenario,
     seed, // Evaluator-only output, never included in the policy request.
     actionBudget,
+    ...(employmentProfile === undefined ? {} : { employmentProfile }),
     monthsCompleted,
     compute: {
       perMonthMs, totalMs, maxInputBytes: MAX_INPUT_BYTES,
@@ -72,7 +73,7 @@ function runSubprocessTrial({
 
   try {
     const trial = runTrial({
-      scenario, seed, actionBudget,
+      scenario, seed, actionBudget, employmentProfile,
       policy(context) {
         const observation = JSON.parse(context.observe());
         const month = observation.monthsElapsed;
@@ -169,12 +170,14 @@ function runSubprocessTrial({
 }
 
 if (require.main === module) {
-  const [, , scenario, rawSeed, separator, command, ...args] = process.argv;
+  const [, , scenario, rawSeed, ...rest] = process.argv;
+  const employmentProfile = rest[0] === "--employment-profile" ? rest[1] : undefined;
+  const [separator, command, ...args] = employmentProfile === undefined ? rest : rest.slice(2);
   try {
     if (separator !== "--" || !/^\d+$/.test(rawSeed || "")) {
-      throw new Error("Usage: node benchmark-subprocess.js SCENARIO UINT32_SEED -- EXECUTABLE [ARGS...]");
+      throw new Error("Usage: node benchmark-subprocess.js SCENARIO UINT32_SEED [--employment-profile PROFILE] -- EXECUTABLE [ARGS...]");
     }
-    const result = runSubprocessTrial({ scenario, seed: Number(rawSeed), command, args });
+    const result = runSubprocessTrial({ scenario, seed: Number(rawSeed), employmentProfile, command, args });
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     if (result.status !== "complete") process.exitCode = 1;
   } catch (error) {

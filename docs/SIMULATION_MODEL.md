@@ -392,3 +392,41 @@ fingerprints fault classifications rather than retaining malformed output.
 This version does not recover v1 or v2 invalid trial scores. Compare only
 new, preregistered cases under identical rules and budgets; no earlier
 invalid results should be pooled with v3 outcomes.
+
+## Optional benchmark employment stress (v1)
+
+The default game and default benchmark still pay the modeled monthly salary. The
+trusted benchmark evaluator can opt into the following **hypothetical income-only**
+profiles; these are not forecasts, empirical estimates of unemployment risk, or
+investment recommendations:
+
+| Evaluator profile | Gross wage schedule |
+| --- | --- |
+| `employment-control-v1` | Unchanged throughout (positive control with diagnostics) |
+| `employment-gap-6-v1` | No wages for month indices 3–8, then 80% of base salary for 12 months |
+| `employment-gap-12-v1` | No wages for month indices 3–14, then 80% of base salary for 12 months |
+
+Wages then return to the modeled base salary, which continues its ordinary macro
+trend throughout. Withholding, tax ledgers and cash use actual gross earnings.
+Living expenses, loan limits (based on the original salary model), business
+economics, benefits, bankruptcy rules and market draws are otherwise unchanged.
+This deliberately isolates the effect of a wage interruption; it does not model
+unemployment benefits, medical costs, layoffs driven by macro conditions,
+re-employment uncertainty, business failures or household adjustments.
+
+For opt-in sessions, the policy observes the current employment status,
+`baseMonthlySalary` and `grossMonthlyWage` in the `employment` object. The
+existing `salary` field is the base monthly salary, not the cash inflow. Neither
+the selected profile identifier nor the future schedule is sent to the model.
+These published deterministic schedules are reproducible fixtures, not a secret
+or proof against a policy with source access. Do not call them blind tests.
+
+Terminal diagnostics include the profile, actual unemployed and reduced-wage
+months, gross wages, negative month-end cash count and minimum cash (including
+opening cash and completed month ends, before terminal settlement). The
+`businessLaunches` list reports successful purchases per business type, with
+the zero-based first purchase month and total successful purchase count. Empty
+means nothing launched; retained ownership is not required for a launch to be
+counted. The diagnostics do not change the scorer. Compare campaigns within the
+same profile and seed/scenario set; never merge stressed and unstressed results
+into a single leaderboard without identifying the mix.

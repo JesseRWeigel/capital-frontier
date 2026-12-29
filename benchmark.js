@@ -56,9 +56,18 @@ function cents(value) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
-function createBenchmarkSession(scenarioId, seed) {
-  const state = E.createBenchmarkGame(scenarioId, seed);
+function createBenchmarkSession(scenarioId, seed, employmentProfile) {
+  const state = E.createBenchmarkGame(scenarioId, seed, employmentProfile);
   const initialNetWorth = E.netWorth(state);
+  const stress = employmentProfile === undefined ? null : {
+    profile: employmentProfile,
+    unemployedMonths: 0,
+    reducedWageMonths: 0,
+    grossWages: 0,
+    negativeCashMonths: 0,
+    worstMonthEndCash: state.cash,
+    businessLaunches: []
+  };
 
   function observe() {
     // Allowlist, not a state spread with a seed blacklist.
@@ -72,6 +81,7 @@ function createBenchmarkSession(scenarioId, seed) {
     return JSON.stringify({
       scenario, monthsElapsed, finished, date: E.currentDate(state), bankruptcies,
       cash, salary, livingExpenses, consumerDebt, consumerDebtRate, marginLoan,
+      ...(stress ? { employment: E.benchmarkEmployment(state) } : {}),
       portfolio, prices, priceHistory, businesses, properties, loans, derivatives,
       opportunities, shockShield, metrics, modifiers, knowledge, reputation, resilience,
       taxes, pendingEvent, pendingOutcome, recentLog: log.slice(0, 20), stats,
@@ -88,7 +98,21 @@ function createBenchmarkSession(scenarioId, seed) {
     if (state.finished) return JSON.stringify({ ok: false, message: "The 20-year scenario is complete." });
     const action = parseAction(input);
     if (!action) return JSON.stringify({ ok: false, message: "Invalid benchmark action." });
+    const employment = stress && action.name === "advanceMonth" ? E.benchmarkEmployment(state) : null;
     const result = E[action.name](state, ...action.args);
+    if (stress && result?.ok) {
+      if (employment) {
+        if (employment.status === "unemployed") stress.unemployedMonths++;
+        if (employment.status === "rehired") stress.reducedWageMonths++;
+        stress.grossWages += employment.grossMonthlyWage;
+        if (state.cash < 0) stress.negativeCashMonths++;
+        stress.worstMonthEndCash = Math.min(stress.worstMonthEndCash, state.cash);
+      } else if (action.name === "buyBusiness") {
+        const existing = stress.businessLaunches.find(item => item.type === action.args[0]);
+        if (existing) existing.count++;
+        else stress.businessLaunches.push({ type: action.args[0], firstLaunchMonth: state.monthsElapsed, count: 1 });
+      }
+    }
     // Events or other engine objects are never returned as mutable references.
     return JSON.stringify(result
       ? { ok: result.ok, message: result.message }
@@ -136,7 +160,10 @@ function createBenchmarkSession(scenarioId, seed) {
         creditedValue: 0
       },
       bankruptcies: state.bankruptcies,
-      marginCalls: state.stats.marginCalls
+      marginCalls: state.stats.marginCalls,
+      ...(stress ? { employmentStress: {
+        ...stress, grossWages: cents(stress.grossWages), worstMonthEndCash: cents(stress.worstMonthEndCash)
+      } } : {})
     });
   }
 

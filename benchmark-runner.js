@@ -19,12 +19,12 @@ function isAdvance(input) {
   try { return JSON.parse(input)?.name === "advanceMonth"; } catch { return false; }
 }
 
-function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET }) {
+function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET, employmentProfile }) {
   if (typeof policy !== "function") throw new TypeError("Expected a synchronous policy callback.");
   if (!Number.isInteger(actionBudget) || actionBudget < 1 || actionBudget > 50) {
     throw new RangeError("Action budget must be an integer from 1 through 50 per month.");
   }
-  const session = createBenchmarkSession(scenario, seed);
+  const session = createBenchmarkSession(scenario, seed, employmentProfile);
   const actions = { attempted: 0, consumed: 0, successful: 0, rejected: 0, overBudget: 0 };
   let final = JSON.parse(session.observe());
   // Fingerprint only public path data. Private accounting, event-generated
@@ -89,6 +89,7 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
     scenario,
     seed, // Only returned to the trusted evaluator, never to the policy.
     actionBudget,
+    ...(employmentProfile === undefined ? {} : { employmentProfile }),
     actions,
     terminal: JSON.parse(session.result()),
     risk: {
@@ -110,7 +111,7 @@ function monthlyBroadMarket(context) {
   if (amount >= 100) context.request(JSON.stringify({ name: "buyAsset", args: ["vti", amount] }));
 }
 
-function runBaselines(cases = defaultCases(), actionBudget = DEFAULT_ACTION_BUDGET) {
+function runBaselines(cases = defaultCases(), actionBudget = DEFAULT_ACTION_BUDGET, employmentProfile) {
   if (!Array.isArray(cases) || cases.length === 0) throw new TypeError("At least one trial case is required.");
   const seen = new Set();
   const results = [];
@@ -121,12 +122,18 @@ function runBaselines(cases = defaultCases(), actionBudget = DEFAULT_ACTION_BUDG
     results.push({
       scenario,
       seed,
-      cashOnly: runTrial({ scenario, seed, actionBudget, policy: cashOnly }),
-      monthlyBroadMarket: runTrial({ scenario, seed, actionBudget, policy: monthlyBroadMarket })
+      cashOnly: runTrial({ scenario, seed, actionBudget, employmentProfile, policy: cashOnly }),
+      monthlyBroadMarket: runTrial({ scenario, seed, actionBudget, employmentProfile, policy: monthlyBroadMarket })
     });
   }
-  return { version: 1, actionBudget, results };
+  return { version: 1, actionBudget, ...(employmentProfile === undefined ? {} : { employmentProfile }), results };
 }
 
-if (require.main === module) process.stdout.write(JSON.stringify(runBaselines(), null, 2) + "\n");
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 2 || args[0] !== "--employment-profile")) {
+    throw new Error("Usage: node benchmark-runner.js [--employment-profile PROFILE]");
+  }
+  process.stdout.write(JSON.stringify(runBaselines(undefined, undefined, args[1]), null, 2) + "\n");
+}
 module.exports = { DEFAULT_ACTION_BUDGET, runTrial, runBaselines, cashOnly, monthlyBroadMarket };

@@ -189,14 +189,38 @@
     return state;
   }
 
-  function createBenchmarkGame(scenarioId, seed) {
+  // Hypothetical income-only benchmark profiles. Avoid consuming either RNG
+  // stream: matched policies must face the same exogenous market path.
+  const BENCHMARK_EMPLOYMENT_GAPS = Object.freeze({
+    "employment-control-v1": 0,
+    "employment-gap-6-v1": 6,
+    "employment-gap-12-v1": 12
+  });
+
+  function benchmarkEmployment(state) {
+    if (state.benchmarkEmploymentProfile === undefined) return null;
+    const gap = BENCHMARK_EMPLOYMENT_GAPS[state.benchmarkEmploymentProfile];
+    const sinceLoss = state.monthsElapsed - 3;
+    const status = gap && sinceLoss >= 0 && sinceLoss < gap ? "unemployed"
+      : gap && sinceLoss >= gap && sinceLoss < gap + 12 ? "rehired" : "employed";
+    const multiplier = status === "unemployed" ? 0 : status === "rehired" ? 0.8 : 1;
+    // Public observation describes the current month, never future transitions.
+    return { status, baseMonthlySalary: state.salary, grossMonthlyWage: state.salary * multiplier };
+  }
+
+  function createBenchmarkGame(scenarioId, seed, employmentProfile) {
     if (!Object.prototype.hasOwnProperty.call(Data.SCENARIOS, scenarioId)) {
       throw new Error("Unknown benchmark scenario.");
     }
     if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
       throw new Error("Benchmark seed must be a uint32 integer.");
     }
+    if (employmentProfile !== undefined && (typeof employmentProfile !== "string" ||
+        !Object.prototype.hasOwnProperty.call(BENCHMARK_EMPLOYMENT_GAPS, employmentProfile))) {
+      throw new Error("Unknown benchmark employment profile.");
+    }
     const state = createGame(scenarioId, seed);
+    if (employmentProfile !== undefined) state.benchmarkEmploymentProfile = employmentProfile;
     state.benchmarkMarketSeed = (seed ^ 0x9e3779b9) >>> 0;
     delete state.queuedOutcomes;
     return state;
@@ -611,7 +635,7 @@
 
   function processIncome(state) {
     const ledger = taxLedger(state);
-    const gross = state.salary;
+    const gross = benchmarkEmployment(state)?.grossMonthlyWage ?? state.salary;
     const annualizedFederal = progressiveTax(Math.max(0, gross * 12 - modeledStandardDeduction(state.year)), state.year) / 12;
     const payroll = gross * 0.0765;
     const stateWithholding = gross * 0.045;
@@ -1350,7 +1374,7 @@
 
   return {
     VERSION, START_YEAR, START_MONTH, GAME_MONTHS, MONTHS,
-    createGame, createBenchmarkGame, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
+    createGame, createBenchmarkGame, benchmarkEmployment, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
     businessValue, propertyEquity, loanBalance, allocation, marginStatus, score,
     opportunitySignals, calculateTax, progressiveTax, amortizedPayment,
     buyAsset, sellAsset, buyBusiness, upgradeBusiness, sellBusiness, setReinvestment,
