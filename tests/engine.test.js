@@ -612,3 +612,21 @@ test("margin liquidation uses the completed settlement month for the holding per
     }
   }
 });
+
+test("ordinary campaign keeps the zero-cost event response selectable during a deficit", () => {
+  const state = E.createGame("leveraged", 0);
+  assert.equal(E.buyAsset(state, "vti", state.cash).ok, true);
+  for (let i = 0; i < 9; i++) E.advanceMonth(state);
+  assert.ok(state.cash < 0);
+  const hold = state.pendingEvent.choices.find(choice => choice.id === "hold");
+  const pilot = state.pendingEvent.choices.find(choice => choice.id === "pilot");
+  assert.equal(E.canAffordEventChoice(state, hold), true);
+  assert.equal(E.canAffordEventChoice(state, pilot), false);
+  const before = E.serialize(state);
+  assert.equal(E.resolveEventChoice(state, pilot.id).ok, false);
+  assert.equal(E.serialize(state), before);
+  const cash = state.cash;
+  assert.equal(E.resolveEventChoice(state, hold.id).ok, true);
+  assert.equal(state.cash, cash);
+  assert.equal(state.pendingEvent, null);
+});
