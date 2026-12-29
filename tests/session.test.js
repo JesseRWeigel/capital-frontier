@@ -156,3 +156,23 @@ test("a benchmark campaign uses the indexed wage deduction at the new year", () 
   assert.equal(after.taxes[year].wages, gross);
   assert.ok(Math.abs(after.taxes[year].withheld - expected) < 1e-8);
 });
+
+test("public JSON session classifies mixed-age liquidation using the actual lots and fee", () => {
+  const session = createBenchmarkSession("bootstrap", 42);
+  assert.equal(step(session, "buyAsset", "vti", 10000).ok, true);
+  const oldUnits = read(session).portfolio.vti.units;
+  for (let month = 0; month < 12; month++) assert.equal(step(session, "advanceMonth").ok, true);
+  assert.equal(step(session, "buyAsset", "vti", 20000).ok, true);
+  const before = read(session);
+  const marketValue = before.prices.vti * before.portfolio.vti.units;
+  const oldGross = before.prices.vti * oldUnits;
+  const proceeds = marketValue - Math.max(1, marketValue * 0.0005);
+  assert.equal(step(session, "sellAsset", "vti", "all").ok, true);
+  const after = read(session);
+  const ledger = after.taxes[after.date.year];
+  assert.ok(Math.abs(ledger.longGains - (oldGross * proceeds / marketValue - 10000)) < 1e-7);
+  assert.ok(Math.abs(ledger.shortGains - ((marketValue - oldGross) * proceeds / marketValue - 20000)) < 1e-7);
+  assert.ok(Math.abs(after.cash - before.cash - proceeds) < 1e-7);
+  assert.equal(after.portfolio.vti, undefined);
+  assert.deepEqual(after.prices, before.prices);
+});
