@@ -91,3 +91,27 @@ test("a natural margin call in month twelve records long-term rather than short-
   assert.equal(ledger.shortGains, before.taxes[after.date.year].shortGains);
   assert.equal(ledger.longGains - before.taxes[after.date.year].longGains, gain);
 });
+
+test("cash deficits never block no-cost event decisions, but paid choices stay unavailable", () => {
+  for (const [name, args, choiceId] of [
+    ["buyAsset", ["vti"], "hold"],
+    ["openFuture", ["btc", "long"], "economize"]
+  ]) {
+    const session = createBenchmarkSession("leveraged", 0);
+    const read = () => JSON.parse(session.observe());
+    const step = (name, ...args) => JSON.parse(session.step(JSON.stringify({ name, args })));
+    assert.equal(step(name, ...args, read().cash).ok, true);
+    for (let i = 0; i < 9; i++) assert.equal(step("advanceMonth").ok, true);
+    const before = read();
+    assert.ok(before.cash < 0);
+    assert.equal(before.pendingEvent.choices.find(c => c.id === choiceId).cost, 0);
+    assert.equal(step("resolveEventChoice", "pilot").ok, false);
+    assert.deepEqual(read(), before, "unaffordable paid response has no effects");
+    assert.equal(step("resolveEventChoice", choiceId).ok, true);
+    const after = read();
+    assert.equal(after.cash, before.cash);
+    assert.equal(after.pendingEvent, null);
+    if (choiceId === "economize") assert.equal(after.livingExpenses, before.livingExpenses * 0.97);
+    else assert.equal(after.knowledge, Math.min(100, before.knowledge + 1));
+  }
+});
