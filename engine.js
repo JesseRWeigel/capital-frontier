@@ -1010,6 +1010,11 @@
     return choices;
   }
 
+  function canAffordEventChoice(state, choice) {
+    // A response that commits no capital is available even during a cash deficit.
+    return choice.cost === 0 || choice.cost <= state.cash;
+  }
+
   function resolveEventChoice(state, choiceId) {
     const event = state.pendingEvent;
     if (!event) return { ok: false, message: "There is no event decision waiting." };
@@ -1018,7 +1023,7 @@
     if (choice.kind === "pilot" && state.opportunities.length >= MAX_ACTIVE_PROJECTS) {
       return { ok: false, message: PROJECT_CAPACITY_MESSAGE };
     }
-    if (choice.cost > state.cash) return { ok: false, message: `You need ${Math.round(choice.cost).toLocaleString()} in available cash for that response.` };
+    if (!canAffordEventChoice(state, choice)) return { ok: false, message: `You need ${Math.round(choice.cost).toLocaleString()} in available cash for that response.` };
     state.cash -= choice.cost;
     if (choice.kind === "pilot") {
       state.opportunities.push({
@@ -1341,7 +1346,7 @@
     buyAsset, sellAsset, buyBusiness, upgradeBusiness, sellBusiness, setReinvestment,
     buyProperty, sellProperty, takeLoan, repayLoan, borrowMargin, repayMargin,
     openOption, openFuture, closeDerivative, optionValue, fileBankruptcy,
-    dismissEvent, dismissOutcome, resolveEventChoice, buildEventChoices, availableDeals, takeDeal,
+    dismissEvent, dismissOutcome, resolveEventChoice, buildEventChoices, canAffordEventChoice, availableDeals, takeDeal,
     serialize, hydrate, getAsset, getBusiness, getProperty, deepClone,
     randomEventEligible, eventContext, describeEffects
   };
