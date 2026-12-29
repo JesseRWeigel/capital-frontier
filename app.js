@@ -565,7 +565,7 @@
       if (choice.kind === "pilot") secondary = `${choice.months} months · ${Math.round(choice.successChance * 100)}% success odds`;
       else if (choice.kind === "protect") secondary = `${choice.months} months · ${Math.round(choice.strength * 100)}% downside reduction`;
       else if (choice.kind === "operate") secondary = `${choice.months} months · +${Math.round(choice.strength * 100)}% revenue`;
-      return `<button class="event-choice" type="button" data-action="event-choice" data-choice="${choice.id}" ${choice.cost > game.cash ? "disabled" : ""}><span><strong>${esc(choice.label)}</strong><small>${esc(choice.description)}</small></span><span class="event-choice-meta"><b>${choice.cost ? money(choice.cost, true) : "$0"}</b><span>${esc(secondary)}</span></span></button>`;
+      return `<button class="event-choice" type="button" data-action="event-choice" data-choice="${choice.id}" ${!E.canAffordEventChoice(game, choice) ? "disabled" : ""}><span><strong>${esc(choice.label)}</strong><small>${esc(choice.description)}</small></span><span class="event-choice-meta"><b>${choice.cost ? money(choice.cost, true) : "$0"}</b><span>${esc(secondary)}</span></span></button>`;
     }).join("");
     modal.hidden = false;
     sound("event");
