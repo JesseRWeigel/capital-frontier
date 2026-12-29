@@ -1239,6 +1239,9 @@
     state.businesses = [];
     state.properties = [];
     state.derivatives = [];
+    // Illiquid project stakes have no sale value in this model. Surrender
+    // their future claims as well, rather than keeping the pre-discharge upside.
+    state.opportunities = [];
     state.loans = [];
     state.marginLoan = 0;
     state.consumerDebt = 0;

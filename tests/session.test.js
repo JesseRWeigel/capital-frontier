@@ -115,3 +115,18 @@ test("cash deficits never block no-cost event decisions, but paid choices stay u
     else assert.equal(after.knowledge, Math.min(100, before.knowledge + 1));
   }
 });
+
+test("a benchmark bankruptcy cannot preserve a pre-discharge project for later payout", () => {
+  const session = createBenchmarkSession("leveraged", 1);
+  const deal = read(session).availableDeals.find(item => item.id === "land-option");
+  assert.equal(step(session, "takeDeal", deal.key).ok, true);
+  assert.equal(step(session, "openFuture", "btc", "long", read(session).cash).ok, true);
+  assert.equal(step(session, "advanceMonth").ok, true);
+  assert.ok(read(session).cash <= -10000);
+  const project = read(session).opportunities[0];
+  assert.equal(step(session, "fileBankruptcy").ok, true);
+  assert.deepEqual(read(session).opportunities, []);
+  for (let i = 0; i < project.monthsRemaining; i++) assert.equal(step(session, "advanceMonth").ok, true);
+  const outcome = read(session);
+  assert.ok(!outcome.recentLog.some(entry => entry.title === project.name + " pays off" || entry.title === project.name + " misses its target"));
+});
