@@ -430,3 +430,47 @@ means nothing launched; retained ownership is not required for a launch to be
 counted. The diagnostics do not change the scorer. Compare campaigns within the
 same profile and seed/scenario set; never merge stressed and unstressed results
 into a single leaderboard without identifying the mix.
+
+## Optional benchmark business demand stress (v1)
+
+This hypothetical model sensitivity profile is **not** a calibrated business
+forecast. It is separate from the employment stress profile, and it leaves
+ordinary browser gameplay, saves, market-model version 2, and the scorer
+unchanged. Label benchmark receipts by both profile selectors; compare only
+matching profiles when ranking policies. The public schedule is reproducible,
+not a blind test.
+
+| Profile | Assumption |
+| --- | --- |
+| `business-control-v1` | Unchanged business dynamics with diagnostic reporting |
+| `business-demand-stress-v1` | 35% startup sales utilization, rising linearly to 100% after 12 operating months; economy-wide customer demand drops to 45% in calendar month indices 12–23, then recovers linearly to 100% by month 36 |
+
+In demand stress, the nominal full-capacity cost (catalog revenue × current
+capacity × (1 − modeled margin)) is split equally between ongoing fixed and
+usage-dependent variable costs. Realized modeled revenue is multiplied by
+startup ramp and current demand; variable costs scale by that same
+utilization. Losses debit cash and business income, and are not reinvested.
+Capacity growth depends on prior utilization; reinvestment-driven expansion
+requires positive prior distribution. Current operating distributions are
+allowed to be negative. The month-end carrying mark is capped by the greater
+of annualized current operating profit times the existing multiple or 10% of
+catalog cost times capacity, limited by the ordinary appraisal. This is a
+simplified stressed appraisal, not a valuation forecast. Six consecutive
+negative operating months plus negative household cash after all business
+operating flows force closure, with a cash cost of 5% of catalog cost times
+capacity, no proceeds, and basis surrendered using the existing modeled
+capital-loss ledger. The business is removed and cannot earn future income.
+Voluntary sales remain available through the existing mark and sale rule.
+Ordinary random setbacks are unchanged.
+
+Policies get only current `businessConditions.demandMultiplier` and, for
+owned stressed businesses after operation, realized `utilization` and
+`lossStreak`. The evaluator receives `businessProfile` and
+`terminal.businessStress`, with counts of firm-month operating losses,
+sum of negative operating profits (before voluntary reinvestment and
+excluding random setbacks), forced wind-down count and shutdown cost,
+successful launches, negative household-cash months, and worst month-end
+cash (including opening cash). Public-market fingerprints remain comparable
+for matched scenario/seed pairs. This experiment does not model customer
+heterogeneity, sector-specific demand, debt covenants, business entity
+separation, or empirically estimated default rates.
