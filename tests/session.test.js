@@ -142,3 +142,17 @@ test("month-end benchmark history agrees with observed fresh-start balance after
   assert.deepEqual(after.netWorthHistory, [initial.netWorth, after.netWorth]);
   assert.deepEqual(after.cashHistory, [initial.cash, after.cash]);
 });
+
+test("a benchmark campaign uses the indexed wage deduction at the new year", () => {
+  const session = createBenchmarkSession("bootstrap", 42);
+  while (read(session).date.year === E.START_YEAR) assert.equal(step(session, "advanceMonth").ok, true);
+  const before = read(session);
+  const year = before.date.year;
+  const gross = before.salary;
+  const deduction = 16100 * Math.pow(1.02, year - E.START_YEAR);
+  const expected = E.progressiveTax(Math.max(0, gross * 12 - deduction), year) / 12 + gross * (0.0765 + 0.045);
+  assert.equal(step(session, "advanceMonth").ok, true);
+  const after = read(session);
+  assert.equal(after.taxes[year].wages, gross);
+  assert.ok(Math.abs(after.taxes[year].withheld - expected) < 1e-8);
+});

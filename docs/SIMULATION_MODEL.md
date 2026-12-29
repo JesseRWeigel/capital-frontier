@@ -37,7 +37,7 @@ The model begins with the 2026 single-filer federal brackets and standard deduct
 - Withholding and quarterly estimated payments
 - April settlement of the prior tax year
 
-Bracket thresholds and the standard deduction grow by a modeled 2% annually. The game omits many deductions, credits, filing statuses, entity elections, basis adjustments, loss limitations, and state-specific rules.
+Bracket thresholds and the standard deduction grow by a modeled 2% annually. Monthly federal wage withholding annualizes current gross wages and uses the same indexed deduction as the annual tax assessment. The game omits many deductions, credits, filing statuses, entity elections, basis adjustments, loss limitations, and state-specific rules.
 
 ## Businesses
 

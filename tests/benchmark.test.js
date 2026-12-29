@@ -10,7 +10,8 @@ test("ordinary campaign keeps the historical random trajectory", () => {
   for (let month = 0; month < E.GAME_MONTHS; month++) E.advanceMonth(state);
   assert.equal(state.seed, 904795225);
   assert.equal(state.prices.vti, 591.5772);
-  assert.equal(E.netWorth(state), 1046801.22);
+  // Indexed wage withholding changes cash timing, not the seeded market path.
+  assert.equal(E.netWorth(state), 1047740.06);
   assert.equal(state.benchmarkMarketSeed, undefined);
 });
 
@@ -129,7 +130,8 @@ test("ordinary event protection retains the original seeded price trajectory", (
   for (let i = 0; i < 6; i++) E.advanceMonth(state);
   assert.equal(state.prices.vti, 349.483);
   assert.equal(state.seed, 386956799);
-  assert.equal(E.netWorth(state), 131303.31);
+  // Indexed wage withholding changes cash timing, not the seeded market path.
+  assert.equal(E.netWorth(state), 131356.44);
   assert.equal(state.shockShield.coveredUnits, undefined);
 });
 
