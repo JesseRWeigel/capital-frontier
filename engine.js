@@ -1275,14 +1275,17 @@
 
     if (state.month === 11) closeTaxYear(state, state.year);
     state.stats.peakNetWorth = Math.max(state.stats.peakNetWorth, netWorth(state));
-    state.netWorthHistory.push(netWorth(state));
-    state.cashHistory.push(round(state.cash));
-    if (state.netWorthHistory.length > 241) state.netWorthHistory.shift();
-    if (state.cashHistory.length > 241) state.cashHistory.shift();
     state.resilience = clamp(35 + Math.min(35, Math.max(0, state.cash) / Math.max(1, state.livingExpenses * 6) * 25) - Math.min(25, (loanBalance(state) + state.marginLoan) / Math.max(1, netWorth(state)) * 8), 0, 100);
     checkBadges(state);
 
     if (state.cash < -100000 && netWorth(state) < -50000) fileBankruptcy(state);
+
+    // Record the completed month, including any automatic discharge.
+    // The bankruptcy log and penalty still record the discharge.
+    state.netWorthHistory.push(netWorth(state));
+    state.cashHistory.push(round(state.cash));
+    if (state.netWorthHistory.length > 241) state.netWorthHistory.shift();
+    if (state.cashHistory.length > 241) state.cashHistory.shift();
 
     state.monthsElapsed += 1;
     state.month += 1;

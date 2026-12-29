@@ -204,7 +204,9 @@ the number of post-advance months with nonpositive raw net worth and the
 terminal bankruptcy and margin-call counts. These are incomplete risk
 measurements: transient intramonth lows, unsettled taxes, open derivative
 values, unliquidated opportunity capital, and bankruptcies resolved within a
-month are not captured by raw month-end drawdown. Compare terminal wealth
+month are not captured by raw month-end drawdown. The cash and net-worth
+history series likewise record completed months after any automatic bankruptcy
+discharge, rather than the temporary pre-discharge deficit. Compare terminal wealth
 and liquidity separately. No real market data or actual model evaluation is
 involved.
 

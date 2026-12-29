@@ -649,3 +649,21 @@ test("bankruptcy surrenders pending project stakes rather than paying them to th
     assert.ok(!restored.log.some(entry => entry.title === project.name + " pays off" || entry.title === project.name + " misses its target"));
   }
 });
+
+test("automatic bankruptcy records the actual completed month in account history", () => {
+  for (const [create, seed] of [[E.createGame, 3], [E.createBenchmarkGame, 7]]) {
+    const state = create("leveraged", seed);
+    const initialWorth = E.netWorth(state);
+    const initialCash = state.cash;
+    assert.equal(E.openFuture(state, "btc", "long", initialCash).ok, true);
+    assert.equal(E.advanceMonth(state).ok, true);
+    assert.equal(state.bankruptcies, 1);
+    assert.equal(state.monthsElapsed, 1);
+    assert.deepEqual(state.netWorthHistory, [initialWorth, E.netWorth(state)]);
+    assert.deepEqual(state.cashHistory, [initialCash, state.cash]);
+    assert.ok(state.log.some(entry => entry.title === "Simplified Chapter 7 discharge"));
+    assert.equal(E.advanceMonth(state).ok, true);
+    assert.equal(state.cashHistory.length, 3);
+    assert.equal(state.netWorthHistory.at(-1), E.netWorth(state));
+  }
+});
