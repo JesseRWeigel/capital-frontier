@@ -45,3 +45,28 @@ The browser smoke test expects a server at `http://127.0.0.1:4173` and uses the 
 npm run serve
 node tests/browser-smoke.cjs
 ```
+
+## Running the employment-stress benchmark
+
+The Node benchmark runner accepts an optional profile:
+
+```bash
+node benchmark-runner.js --employment-profile employment-gap-6-v1
+node benchmark-subprocess.js bootstrap 113 --employment-profile employment-gap-12-v1 -- node tests/fixtures/benchmark-policy.cjs market
+```
+
+The trusted APIs also accept this argument:
+`createBenchmarkSession(scenario, seed, employmentProfile)`,
+`runTrial({scenario, seed, policy, employmentProfile})`,
+`runBaselines(cases, actionBudget, employmentProfile)`, and
+`runSubprocessTrial({scenario, seed, command, args, employmentProfile})`.
+The local Ollama adapter accepts the same optional property, or
+`node benchmark-ollama.js trial SCENARIO SEED MODEL DIGEST --employment-profile PROFILE`
+for an explicitly pinned, already installed local model.
+
+Omitting the profile preserves the original observation and receipt structures.
+The opt-in profile is named in evaluator-side reports, not the policy request.
+Compare matching market-path hashes and holdout seeds; source-aware policies
+could know the published hypothetical schedules, so this is a paired stress
+fixture rather than an adversarially hidden test. See the
+[model details](SIMULATION_MODEL.md#optional-benchmark-employment-stress-v1).

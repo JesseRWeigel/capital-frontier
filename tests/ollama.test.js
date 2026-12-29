@@ -133,3 +133,18 @@ test("full 240-month model-adapter trial through real mock HTTP preserves bounde
     assert.ok(!JSON.stringify(result).includes("not JSON"));
   });
 });
+
+test("opt-in trial CLI forwards current employment, never future profile, through local HTTP adapter", async () => {
+  await withServer("employment", () => {
+    const result = spawnSync(process.execPath, [adapter, "trial", "bootstrap", "113", model, digest,
+      "--employment-profile", "employment-gap-6-v1"], { encoding: "utf8", timeout: 30000 });
+    assert.equal(result.status, 1, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.status, "invalid");
+    assert.equal(report.employmentProfile, "employment-gap-6-v1");
+    assert.equal(report.monthsCompleted, 3);
+    assert.equal(report.adapter.guardFailure, "model-action-budget");
+    assert.equal(report.adapter.receipts, 3);
+    assert.equal(report.compute.policyInvocations, 4);
+  });
+});
