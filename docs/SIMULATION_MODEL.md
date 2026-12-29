@@ -474,3 +474,57 @@ cash (including opening cash). Public-market fingerprints remain comparable
 for matched scenario/seed pairs. This experiment does not model customer
 heterogeneity, sector-specific demand, debt covenants, business entity
 separation, or empirically estimated default rates.
+
+## Matched ownership comparison (v1)
+
+`node benchmark-ownership.js` compares the ordinary simulation, both combined
+no-op profiles, each employment gap (6 or 12 months), demand stress alone,
+and each employment gap combined with demand stress. All treatments run the
+same four deterministic reference policies on three starting scenarios and
+seeds 113, 229 and 701: cash only; earliest affordable detailing; earliest
+affordable SaaS; and SaaS conditioned on two consecutive observed decision
+months with employment not unemployed and demand multiplier at least 0.90.
+Each business policy buys at most once, reserves six months of current household
+living expenses after the full setup cost, and makes no other trades. The
+observed guard is a comparator, not a recommended strategy.
+
+The report joins treatments and policies per scenario/seed and independently
+checks that public market fingerprints match, the combined no-op control
+preserves the complete outcome, demand has no effect on cash-only trials at
+matching wage schedules, and reported gross wages are invariant to demand
+or policy at matching employment gaps. A mismatch fails the report rather than
+publishing an unmatched comparison.
+
+Each trial distinguishes `never-launched`, `launched-active` (at least one
+business remains owned at the end), and `launched-closed` (at least one
+successful purchase, but no business remains owned). The last category can
+include voluntary sale, forced wind-down, or surrender in bankruptcy; the
+receipt reports respective counts, not an assumption that a voluntary sale
+was a failure. Attempts that fail do not count as launches. Bankruptcy is
+reported independently of business outcomes. A long cash shortfall can occur
+even when a policy never buys a business. The ownership receipt records the
+minimum raw cash after a completed month, excluding opening cash and terminal
+settlement, the number of strictly negative completed months, and the longest
+consecutive negative month-end spell. These are separate from the existing
+stress diagnostics, which include opening cash in their minimum.
+
+Each treatment/policy summary provides both trial and launch denominators,
+three mutually exclusive outcomes, bankrupt trial count, aggregate negative
+months, worst cash, longest negative spell and mean tax-adjusted terminal net
+worth. The launch denominator is essential: lower closure counts may reflect
+failed entry rather than resilience. Even closure rates conditional on entry
+can be affected by selection. The paired terminal-net-worth interaction is
+`joint − employment-only − demand-only + ordinary` per case, averaged across
+matched cases. It is a sensitivity measure **inside this fixed hypothetical
+simulation**, not evidence of real business failure probabilities, expected
+returns, or a causal estimate in observed markets. Neither the scenarios nor
+schedules are secret, and these reference policies are not AI model runs.
+
+For example, the default reference grid under the v1 stress profiles produced
+six detailing closures out of nine launches when the 12-month wage gap and
+demand stress were combined, versus none under either factor alone. With the
+same combined stresses, the SaaS comparator had zero closures, but only six
+of nine trials ever launched and three had 204 consecutive negative month
+ends without a launch. The combined detailing terminal-wealth interaction
+was −$299,457.80 across the nine matched cases. These are fixed-simulator
+regression examples, not predictions about actual businesses.
