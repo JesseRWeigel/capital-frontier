@@ -70,3 +70,11 @@ Compare matching market-path hashes and holdout seeds; source-aware policies
 could know the published hypothetical schedules, so this is a paired stress
 fixture rather than an adversarially hidden test. See the
 [model details](SIMULATION_MODEL.md#optional-benchmark-employment-stress-v1).
+
+The separately versioned demand stress factor uses `--business-profile
+business-demand-stress-v1` or `business-control-v1` with the same three
+Node CLI entry points and optional existing employment profile.
+`createBenchmarkSession` and `runBaselines` accept an optional fourth
+`businessProfile` positional parameter; the object-based trial adapters
+accept `businessProfile` by name. No flags preserves the previous outputs.
+See [business stress model](SIMULATION_MODEL.md#optional-benchmark-business-demand-stress-v1).

@@ -30,11 +30,15 @@ const server = http.createServer(async (req, res) => {
       assert.equal(body.format.properties.actions.maxItems, input.actionBudget);
       assert.ok(!Object.hasOwn(input.observation, "seed"));
       assert.ok(input.observation.netWorthHistory.length <= 12);
-      if (mode === "employment") {
+      if (mode === "employment" || mode === "employment-business") {
         const o = input.observation;
         assert.equal(o.employment.status, o.monthsElapsed < 3 ? "employed" : "unemployed");
         assert.equal(o.employment.grossMonthlyWage, o.monthsElapsed < 3 ? o.salary : 0);
         assert.ok(!body.messages[1].content.includes("employment-gap-6-v1"));
+        if (mode === "employment-business") {
+          assert.deepEqual(o.businessConditions, { demandMultiplier: 1 });
+          assert.ok(!body.messages[1].content.includes("business-demand-stress-v1"));
+        }
       }
       const actions = input.observation.monthsElapsed === 0 ? [{ name: "buyAsset", args: ["vti", 100] },
         ...(mode === "mixed" ? [{ name: "buyAsset", args: ["vti", -1] }, { name: "advanceMonth", args: [] },
@@ -42,7 +46,7 @@ const server = http.createServer(async (req, res) => {
       const content = mode === "top-array-overbudget" ? JSON.stringify(Array(5).fill(null)) : mode === "top-array" ? JSON.stringify([null]) : mode === "score" ? JSON.stringify({ version: 1, actions, score: 9001 }) :
         mode === "illegal" ? JSON.stringify({ version: 1, actions: [{ name: "advanceMonth", args: [] }] }) :
         (mode === "many" || mode === "late" && input.observation.monthsElapsed === 2 ||
-          mode === "employment" && input.observation.monthsElapsed === 3) ?
+          ["employment", "employment-business"].includes(mode) && input.observation.monthsElapsed === 3) ?
           JSON.stringify({ version: 1, actions: Array(5).fill({ name: "dismissEvent", args: [] }), score: 9001 }) :
         (mode === "changed-malformed" || ["late", "mixed"].includes(mode) && input.observation.monthsElapsed === 1) ? "not JSON" :
         mode === "mixed" && input.observation.monthsElapsed === 2 ? JSON.stringify({ version: 99, actions: [] }) :

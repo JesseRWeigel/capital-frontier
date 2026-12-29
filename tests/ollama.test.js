@@ -148,3 +148,19 @@ test("opt-in trial CLI forwards current employment, never future profile, throug
     assert.equal(report.compute.policyInvocations, 4);
   });
 });
+
+test("business stress and employment profiles reach actual local HTTP adapter without selectors", async () => {
+  await withServer("employment-business", () => {
+    const result = spawnSync(process.execPath, [adapter, "trial", "bootstrap", "113", model, digest,
+      "--business-profile", "business-demand-stress-v1", "--employment-profile", "employment-gap-6-v1"],
+      { encoding: "utf8", timeout: 30000 });
+    assert.equal(result.status, 1, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.status, "invalid");
+    assert.equal(report.businessProfile, "business-demand-stress-v1");
+    assert.equal(report.employmentProfile, "employment-gap-6-v1");
+    assert.equal(report.monthsCompleted, 3);
+    assert.equal(report.adapter.guardFailure, "model-action-budget");
+    assert.equal(report.adapter.receipts, 3);
+  });
+});

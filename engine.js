@@ -208,7 +208,21 @@
     return { status, baseMonthlySalary: state.salary, grossMonthlyWage: state.salary * multiplier };
   }
 
-  function createBenchmarkGame(scenarioId, seed, employmentProfile) {
+  const BENCHMARK_BUSINESS_PROFILES = Object.freeze(["business-control-v1", "business-demand-stress-v1"]);
+
+  function businessDemand(state) {
+    if (state.benchmarkBusinessProfile !== "business-demand-stress-v1") return 1;
+    const month = state.monthsElapsed;
+    // Public, hypothetical demand recession followed by a gradual recovery.
+    return month < 12 ? 1 : month < 24 ? 0.45 : month < 36 ? 0.45 + (month - 24) * 0.55 / 12 : 1;
+  }
+
+  function benchmarkBusinessConditions(state) {
+    if (state.benchmarkBusinessProfile === undefined) return null;
+    return { demandMultiplier: businessDemand(state) };
+  }
+
+  function createBenchmarkGame(scenarioId, seed, employmentProfile, businessProfile) {
     if (!Object.prototype.hasOwnProperty.call(Data.SCENARIOS, scenarioId)) {
       throw new Error("Unknown benchmark scenario.");
     }
@@ -219,7 +233,14 @@
         !Object.prototype.hasOwnProperty.call(BENCHMARK_EMPLOYMENT_GAPS, employmentProfile))) {
       throw new Error("Unknown benchmark employment profile.");
     }
+    if (businessProfile !== undefined && !BENCHMARK_BUSINESS_PROFILES.includes(businessProfile)) {
+      throw new Error("Unknown benchmark business profile.");
+    }
     const state = createGame(scenarioId, seed);
+    if (businessProfile !== undefined) {
+      state.benchmarkBusinessProfile = businessProfile;
+      state.benchmarkBusinessStats = { operatingLossMonths: 0, totalOperatingLoss: 0, forcedWindDowns: 0, windDownCosts: 0 };
+    }
     if (employmentProfile !== undefined) state.benchmarkEmploymentProfile = employmentProfile;
     state.benchmarkMarketSeed = (seed ^ 0x9e3779b9) >>> 0;
     delete state.queuedOutcomes;
@@ -663,6 +684,9 @@
 
   function processBusinesses(state) {
     const ledger = taxLedger(state);
+    const stressed = state.benchmarkBusinessProfile === "business-demand-stress-v1";
+    const diagnostics = state.benchmarkBusinessStats;
+    const closed = new Set();
     state.businesses.forEach((owned) => {
       const spec = getBusiness(owned.type);
       const cycle = 1 + (state.metrics.realGrowth - 2) / 100 * (0.35 + spec.risk);
@@ -671,13 +695,39 @@
       const energyPressure = 1 - Math.max(0, state.metrics.inflation - 2) / 100 * spec.energy * 0.18;
       const noise = 1 + normal(state) * spec.risk * 0.22;
       const maturityGrowth = 1 + spec.growth / 12;
-      owned.scale *= maturityGrowth + owned.reinvest * 0.015;
+      if (stressed) {
+        // Capacity cannot automatically compound at the unstressed rate
+        // through periods of low utilization, and losses cannot finance growth.
+        const priorUtilization = owned.utilization ?? 0;
+        owned.scale *= 1 + (maturityGrowth - 1) * priorUtilization
+          + (owned.lastProfit > 0 ? owned.reinvest * 0.015 : 0);
+      } else {
+        owned.scale *= maturityGrowth + owned.reinvest * 0.015;
+      }
       owned.health = clamp(owned.health + normal(state) * 0.012 - Math.max(0, -state.metrics.realGrowth) * spec.risk * 0.006, 0.5, 1.2);
 
       const temporaryBoost = owned.eventBoost?.months > 0 ? 1 + owned.eventBoost.strength : 1;
       const revenue = spec.monthlyRevenue * owned.scale * owned.health * cycle * tech * noise * temporaryBoost;
       const margin = clamp(spec.margin * laborPressure * energyPressure, 0.03, 0.55);
-      const operatingProfit = revenue * margin;
+      let operatingProfit = revenue * margin;
+      if (stressed) {
+        const age = elapsedSince(owned.boughtAt, state);
+        const ramp = Math.min(1, 0.35 + age * 0.65 / 12);
+        // The unstressed costs at full sales are split 50/50 into fixed and
+        // variable costs. Fixed obligations persist when customers churn.
+        // Apply the current demand multiplier, not any future schedule.
+        const utilization = ramp * businessDemand(state);
+        const fullRevenue = Math.max(0, revenue);
+        const fixedCosts = spec.monthlyRevenue * owned.scale * (1 - margin) * 0.5;
+        const variableCosts = fixedCosts * utilization;
+        operatingProfit = fullRevenue * utilization - fixedCosts - variableCosts;
+        owned.utilization = utilization;
+        owned.lossStreak = operatingProfit < 0 ? (owned.lossStreak || 0) + 1 : 0;
+      }
+      if (diagnostics && operatingProfit < 0) {
+        diagnostics.operatingLossMonths++;
+        diagnostics.totalOperatingLoss += -operatingProfit;
+      }
       const reinvestment = Math.max(0, operatingProfit * owned.reinvest);
       const distribution = operatingProfit - reinvestment;
       owned.lastProfit = distribution;
@@ -697,7 +747,32 @@
       }
       // The operating month completes before the calendar counter increments.
       owned.markedValue = appraiseBusiness(spec, owned, elapsedSince(owned.boughtAt, state) + 1);
+      if (stressed) {
+        // No goodwill floor for an unprofitable operation. Surviving assets
+        // have a conservative residual appraisal plus current earnings value.
+        owned.markedValue = Math.min(owned.markedValue,
+          Math.max(spec.cost * owned.scale * 0.10, operatingProfit * 12 * spec.multiple));
+      }
     });
+    // Evaluate funding only after all operating flows, so the result does not
+    // depend on which business happened to be visited first.
+    if (stressed && state.cash < 0) {
+      for (const owned of state.businesses) {
+        if (owned.lossStreak >= 6) {
+          const spec = getBusiness(owned.type);
+          const shutdownCost = spec.cost * owned.scale * 0.05;
+          state.cash -= shutdownCost;
+          ledger.business -= shutdownCost;
+          recordGain(state, -owned.basis, elapsedSince(owned.boughtAt, state) + 1);
+          state.stats.businessProfit -= shutdownCost;
+          diagnostics.forcedWindDowns++;
+          diagnostics.windDownCosts += shutdownCost;
+          closed.add(owned.id);
+          log(state, "warning", `${spec.name}: forced wind-down`, "Six consecutive operating losses and negative cash forced closure. No liquidation proceeds were credited.", -shutdownCost);
+        }
+      }
+    }
+    if (closed.size) state.businesses = state.businesses.filter(owned => !closed.has(owned.id));
   }
 
   function processProperties(state) {
@@ -1374,7 +1449,7 @@
 
   return {
     VERSION, START_YEAR, START_MONTH, GAME_MONTHS, MONTHS,
-    createGame, createBenchmarkGame, benchmarkEmployment, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
+    createGame, createBenchmarkGame, benchmarkEmployment, benchmarkBusinessConditions, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
     businessValue, propertyEquity, loanBalance, allocation, marginStatus, score,
     opportunitySignals, calculateTax, progressiveTax, amortizedPayment,
     buyAsset, sellAsset, buyBusiness, upgradeBusiness, sellBusiness, setReinvestment,
