@@ -21,6 +21,22 @@ const median = xs => {
   return cashRound((sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2);
 };
 
+// Canonical fields match the same evaluation controls checked across receipts.
+function evaluationKey(e) {
+  const positive = n => integer(n) && n > 0;
+  assert(e && positive(e.actionBudget) && e.actionBudget <= 50 &&
+    VERSION_KEYS.every(k => positive(e.versions?.[k])) &&
+    COMPUTE_KEYS.every(k => positive(e.compute?.[k])) &&
+    ["process-output", "verified-model-reply"].includes(e.outputSource) &&
+    ((e.adapter !== undefined) === (e.outputSource === "verified-model-reply")) &&
+    (e.adapter === undefined || (typeof e.adapter?.protocol === "string" &&
+      e.adapter.protocol.length > 0 && ["numCtx", "numPredict", "requestMs"].every(k => positive(e.adapter[k])))),
+    "Invalid planned evaluator settings.");
+  return [e.actionBudget, ...VERSION_KEYS.map(k => e.versions[k]), ...COMPUTE_KEYS.map(k => e.compute[k]),
+    e.outputSource, e.adapter?.protocol ?? null, e.adapter?.numCtx ?? null, e.adapter?.numPredict ?? null,
+    e.adapter?.requestMs ?? null];
+}
+
 function campaignPlan(bundle) {
   assert(bundle?.version === 1 && Array.isArray(bundle.cases) && bundle.cases.length &&
     Array.isArray(bundle.policies) && bundle.policies.length >= 2, "Expected at least one planned case and two policies.");
@@ -38,12 +54,14 @@ function campaignPlan(bundle) {
     policyIds.add(p.id);
   }
   // The commitment is order-independent; sort UTF-16 strings rather than
-  // using locale-sensitive comparison. It covers case selectors and labels,
-  // not receipts, policy binaries, environment, or the time it was created.
+  // using locale-sensitive comparison. Optional preselected evaluator settings
+  // extend the commitment without changing existing case-only fingerprints.
+  const expectedEvaluation = bundle.evaluation === undefined ? undefined : evaluationKey(bundle.evaluation);
   const digest = createHash("sha256").update(JSON.stringify([
-    "capital-frontier-campaign-v1", [...planned.keys()].sort(), [...policyIds].sort()
+    expectedEvaluation === undefined ? "capital-frontier-campaign-v1" : "capital-frontier-campaign-v2",
+    [...planned.keys()].sort(), [...policyIds].sort(), ...(expectedEvaluation === undefined ? [] : [expectedEvaluation])
   ])).digest("hex");
-  return { planned, digest };
+  return { planned, digest, expectedEvaluation };
 }
 
 function campaignSha256(bundle) {
@@ -51,7 +69,7 @@ function campaignSha256(bundle) {
 }
 
 function compareReceipts(bundle, expectedCampaignSha256) {
-  const { planned, digest } = campaignPlan(bundle);
+  const { planned, digest, expectedEvaluation } = campaignPlan(bundle);
   if (expectedCampaignSha256 !== undefined) {
     assert(typeof expectedCampaignSha256 === "string" && /^[a-f0-9]{64}$/.test(expectedCampaignSha256),
       "Invalid expected campaign fingerprint.");
@@ -104,6 +122,8 @@ function compareReceipts(bundle, expectedCampaignSha256) {
             .map(k => [k, receipt.adapter[k]])) } : {}) };
       }
       assert(protocol === settings, "Evaluator versions, action, compute or adapter budget mismatch.");
+      if (expectedEvaluation !== undefined)
+        assert(settings === JSON.stringify(expectedEvaluation), "Planned evaluator settings mismatch.");
       assert(/^[a-f0-9]{64}$/.test(t.marketPathSha256) && /^[a-f0-9]{64}$/.test(receipt.transcriptSha256),
         "Missing path or transcript fingerprint.");
       assert([t.terminal.initialNetWorth, t.terminal.terminalNetWorth, t.terminal.terminalCash,

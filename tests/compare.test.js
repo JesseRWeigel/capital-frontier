@@ -115,3 +115,28 @@ test("a precommitted campaign fingerprint detects selective case removal and pol
   assert.throws(() => compareReceipts(fixture, "bad"), /Invalid expected campaign fingerprint/);
   assert.throws(() => campaignSha256({ ...fixture, cases: [...cases, cases[0]] }), /Duplicate planned case/);
 });
+
+test("an evaluator commitment also pins equal budgets and scorer versions across the entire campaign", () => {
+  const { campaignSha256 } = require("../benchmark-compare.js");
+  const evaluation = compareReceipts(fixture).evaluation;
+  const planned = { ...structuredClone(fixture), evaluation };
+  const digest = campaignSha256(planned);
+  assert.notEqual(digest, campaignSha256(fixture));
+  assert.equal(compareReceipts(planned, digest).campaignSha256, digest);
+
+  // Changing every receipt keeps the comparison internally matched, but no
+  // longer satisfies the independently selected evaluator settings.
+  const changed = structuredClone(planned);
+  for (const p of changed.policies) for (const r of p.receipts) r.compute.perMonthMs++;
+  assert.throws(() => compareReceipts(changed, digest), /Planned evaluator settings mismatch/);
+  changed.evaluation.compute.perMonthMs++;
+  assert.throws(() => compareReceipts(changed, digest), /Campaign fingerprint mismatch/);
+  assert.equal(compareReceipts(changed).evaluation.compute.perMonthMs, 5001);
+
+  const reordered = structuredClone(planned);
+  reordered.evaluation.compute = Object.fromEntries(Object.entries(evaluation.compute).reverse());
+  assert.equal(campaignSha256(reordered), digest);
+  const bad = structuredClone(planned);
+  delete bad.evaluation.versions.capitalTaxVersion;
+  assert.throws(() => campaignSha256(bad), /Invalid planned evaluator settings/);
+});
