@@ -54,6 +54,7 @@ test("CLI matched grid distinguishes the leveraged SaaS blocked launch from an a
   assert.equal(output.status, 0, output.stderr);
   const result = JSON.parse(output.stdout);
   assert.equal(result.version, 1);
+  assert.equal(result.capitalTaxVersion, 1);
   assert.equal(result.trialCount, 28);
   assert.equal(result.cases.length, 1);
   const rows = result.cases[0].rows;
@@ -82,7 +83,8 @@ test("CLI matched grid distinguishes the leveraged SaaS blocked launch from an a
   const diff = jointDetailing.terminalNetWorth - match("gap12", "detailing").terminalNetWorth
     - match("demand", "detailing").terminalNetWorth + match("ordinary", "detailing").terminalNetWorth;
   assert.equal(interaction.meanTerminalNetWorthDifferenceOfDifferences, Math.round((diff + Number.EPSILON) * 100) / 100);
-  assert.equal(interaction.meanTerminalNetWorthDifferenceOfDifferences, -340089.37);
+  // Exact capital-tax-v1 interaction outcome, including realized loss offsets.
+  assert.equal(interaction.meanTerminalNetWorthDifferenceOfDifferences, -444162.35);
   assert.equal(new Set(rows.map(r => r.marketPathSha256)).size, 1);
   assert.deepEqual(match("control", "saas").ownership, match("ordinary", "saas").ownership);
   for (const [plain, shocked] of [["ordinary", "demand"], ["gap6", "gap6-demand"], ["gap12", "gap12-demand"]]) {
@@ -112,6 +114,7 @@ test("bankruptcy surrender counts separately from voluntary sales and forced win
   assert.equal(result.ownership.bankruptcyExits, 1);
   assert.equal(result.ownership.bankruptcies, 1);
   assert.equal(result.terminal.bankruptcies, 1);
-  assert.equal(result.ownership.negativeMonthEndCashMonths, 127);
-  assert.equal(result.ownership.longestNegativeCashSpellMonths, 126);
+  // The capital-tax-v1 carryforward changes the cash recovery timeline.
+  assert.equal(result.ownership.negativeMonthEndCashMonths, 111);
+  assert.equal(result.ownership.longestNegativeCashSpellMonths, 110);
 });
