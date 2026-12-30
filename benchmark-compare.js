@@ -44,6 +44,8 @@ function campaignPlan(bundle) {
   for (const c of bundle.cases) {
     assert(c && typeof c.scenario === "string" && integer(c.seed) && c.seed <= 0xffffffff &&
       PROFILES.every(k => c[k] === undefined || typeof c[k] === "string"), "Invalid planned case.");
+    // Do not commit a campaign containing cases the current evaluator cannot run.
+    E.validateBenchmarkCase(c.scenario, c.seed, c.employmentProfile, c.businessProfile);
     const key = keyOf(c);
     assert(!planned.has(key), "Duplicate planned case.");
     planned.set(key, null);

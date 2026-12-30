@@ -222,7 +222,7 @@
     return { demandMultiplier: businessDemand(state) };
   }
 
-  function createBenchmarkGame(scenarioId, seed, employmentProfile, businessProfile) {
+  function validateBenchmarkCase(scenarioId, seed, employmentProfile, businessProfile) {
     if (!Object.prototype.hasOwnProperty.call(Data.SCENARIOS, scenarioId)) {
       throw new Error("Unknown benchmark scenario.");
     }
@@ -236,6 +236,10 @@
     if (businessProfile !== undefined && !BENCHMARK_BUSINESS_PROFILES.includes(businessProfile)) {
       throw new Error("Unknown benchmark business profile.");
     }
+  }
+
+  function createBenchmarkGame(scenarioId, seed, employmentProfile, businessProfile) {
+    validateBenchmarkCase(scenarioId, seed, employmentProfile, businessProfile);
     const state = createGame(scenarioId, seed);
     if (businessProfile !== undefined) {
       state.benchmarkBusinessProfile = businessProfile;
@@ -1531,7 +1535,7 @@
 
   return {
     VERSION, START_YEAR, START_MONTH, GAME_MONTHS, MONTHS,
-    createGame, createBenchmarkGame, benchmarkEmployment, benchmarkBusinessConditions, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
+    createGame, createBenchmarkGame, validateBenchmarkCase, benchmarkEmployment, benchmarkBusinessConditions, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
     businessValue, propertyEquity, loanBalance, allocation, marginStatus, score, assetIncomeYield,
     opportunitySignals, calculateTax, progressiveTax, amortizedPayment,
     buyAsset, sellAsset, buyBusiness, upgradeBusiness, sellBusiness, setReinvestment,
