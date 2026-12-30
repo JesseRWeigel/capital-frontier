@@ -601,6 +601,27 @@ The extended fingerprint commits to these settings in canonical field
 order; even a uniform change to all receipts is rejected. Plans without
 this optional object retain their original case-only fingerprint.
 
+To avoid manually pasting receipts into a large campaign bundle, keep each
+subprocess or adapter trial's JSON output in its own evaluator-controlled file.
+Starting with the original plan and independently retained digest, assemble
+the complete bundle at the command line:
+
+```bash
+node benchmark-bundle.js evaluator-plan.json --expect-campaign SHA256_FROM_PLAN \
+  --receipt policy-a a-307.json --receipt policy-a a-809.json \
+  --receipt policy-b b-307.json --receipt policy-b b-809.json > evaluator-bundle.json
+node benchmark-compare.js evaluator-bundle.json --expect-campaign SHA256_FROM_PLAN
+```
+
+The assembler checks the plan fingerprint before reading receipts and verifies
+the completed bundle with the same comparator used to rank policies. Unknown
+policy labels, duplicates, invalid or missing receipts, wrong cases, and
+unequal evaluation settings produce a nonzero exit without emitting a bundle.
+Receipt argument order is immaterial: output groups receipts by the plan's
+policy and case order. The command reads only supplied files and does not
+launch policy commands. Use a new output path (shell redirection can overwrite
+a file before the program starts).
+
 Neither commitment attests to when it was made, freezes a model/executable,
 authenticates receipts, or makes public seeds secret. Without an independently retained expected
 fingerprint, the ordinary comparison alone cannot detect selective omission
