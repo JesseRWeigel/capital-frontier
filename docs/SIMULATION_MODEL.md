@@ -367,8 +367,29 @@ daemon, not independent verification of its execution, filesystem or network.
 Do not point this at a proxy.
 
 The model receives the allowed observation with the last 12 history points
-and first six recent logs, plus the legal action signatures. Inputs exceeding
-24 KiB after that projection are rejected, not silently cropped. Ollama is
+and first six recent logs, plus the legal action signatures. Local adapter
+protocol `ollama-local-v4` also bounds transaction and settled-tax history:
+
+- Each portfolio asset retains its exact ID, aggregate units, cost basis and
+  first acquisition month. Its individual FIFO lots are replaced by
+  `lotSummary` with short-term and long-term groups (age below 12 months
+  or at least 12 months). Each group reports lot count, total units and
+  cost basis. The full evaluator retains individual lots and calculates
+  exact FIFO proceeds and taxes; the model cannot recover the exact basis
+  of an arbitrary partial sale from these two aggregate groups alone.
+- All unsettled ledgers and the latest settled tax ledger are retained.
+  `olderSettledTaxes` reports only the omitted older settled ledgers:
+  count, first and last year, and totals for wages, business, dividends,
+  interest, short/long gains, depreciation, withholding, estimated payments,
+  liability and settlement balance. Carryforwards are not summed across
+  years; the current ledgers retain them. An empty summary has zero count,
+  null year bounds and zero totals.
+- Business, property, loan, derivative, deal and other active IDs and
+  records are retained. No action slots, engine/scoring semantics or
+  generic external-policy observations are changed.
+
+Inputs exceeding 24 KiB after that projection are rejected, not silently
+cropped. Very large active-position books may still fail that guard. Ollama is
 asked for one structured JSON batch, temperature 0, 8,192 context tokens
 and 512 generated tokens. The adapter does not execute tools or accept a
 model-declared score, clock advance or overlong batch. Since protocol
@@ -393,7 +414,7 @@ failed, timed-out and rejected generations may have consumed additional
 compute not represented by those totals. Public seed 42 is for regression,
 not a held-out model comparison. A successful HTTP mock test demonstrates
 the protocol, not an actual model run or evidence of market profitability.
-Reports from protocols `ollama-local-v2` and `ollama-local-v3` include a nullable
+Reports from protocols `ollama-local-v2`, `ollama-local-v3` and `ollama-local-v4` include a nullable
 `adapter.guardFailure`: an exact allowlisted code from the trusted
 adapter when it exits normally with a recognized guard failure. It is
 a child-reported diagnostic from the specified trusted adapter, not
@@ -403,12 +424,14 @@ a process failure or an expired timeout remains the generic evaluator
 failure. This diagnostic cannot recover a score or
 include the provider's raw output, exception text or prompt. Earlier
 `ollama-local-v1` reports rejected the entire batch for malformed individual
-proposals; do not pool those results with versions 2 or 3.
+proposals; do not pool those results with later versions. Do not pool v4
+comparison results with earlier protocols either: the policy-facing context
+projection changed, even though evaluator accounting is unchanged.
 
 ### Protocol v3: completed policy-output faults
 
-The external evaluator report version 2 and local adapter protocol
-`ollama-local-v3` treat a normal, bounded, completed reply with invalid
+The external evaluator report version 2 and local adapter protocols
+`ollama-local-v3` and `ollama-local-v4` treat a normal, bounded, completed reply with invalid
 JSON or envelope shape as a policy fault, not a retried decision. The local
 adapter must first confirm the tag before and after the generation, the
 response identity/completion, metrics, and request limits. It then emits
