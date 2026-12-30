@@ -164,3 +164,19 @@ test("business stress and employment profiles reach actual local HTTP adapter wi
     assert.equal(report.adapter.receipts, 3);
   });
 });
+
+test("Ollama trial CLI pins nondefault action and elapsed budgets through the HTTP schema", async () => {
+  await withServer("budget-probe", () => {
+    const result = spawnSync(process.execPath, [adapter, "trial", "bootstrap", "42", model, digest,
+      "--action-budget", "2", "--per-month-ms", "3000", "--total-ms", "20000"],
+      { encoding: "utf8", timeout: 10000 });
+    assert.equal(result.status, 1, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.adapter.guardFailure, "model-action-budget");
+    assert.equal(report.actionBudget, 2);
+    assert.equal(report.compute.perMonthMs, 3000);
+    assert.equal(report.compute.totalMs, 20000);
+    assert.equal(report.compute.policyInvocations, 1);
+    assert.equal(report.monthsCompleted, 0);
+  });
+});

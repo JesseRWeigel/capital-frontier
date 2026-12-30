@@ -14,6 +14,7 @@ else if (mode === "malformed" || (mode === "late-failure" && observation.monthsE
 else if (mode === "wrong-version") process.stdout.write(JSON.stringify({ version: 99, actions: [] }));
 else if (mode === "extra-key") process.stdout.write(JSON.stringify({ version: 1, actions: [], score: 99 }));
 else if (mode === "top-array-overbudget") process.stdout.write(JSON.stringify(Array(actionBudget + 1).fill(null)));
+else if (mode === "budget-probe") { assert.equal(actionBudget, 2); assert.deepEqual(process.argv.slice(3), ["--action-budget", "99"]); emit(Array(actionBudget + 1).fill(null)); }
 else if (mode === "overbudget") process.stdout.write(JSON.stringify({version: 99, actions: Array.from({ length: actionBudget + 1 }, () => ({ name: "dismissEvent", args: [] }))}));
 else if (mode === "huge") process.stdout.write("x".repeat(512 * 1024));
 else if (mode === "stderr-huge") { process.stderr.write("x".repeat(512 * 1024)); emit([]); }

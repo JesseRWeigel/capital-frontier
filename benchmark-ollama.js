@@ -4,7 +4,7 @@
 // credentials, pull requests, retries, tools or model-generated scores.
 const http = require("node:http");
 const { performance } = require("node:perf_hooks");
-const { runSubprocessTrial } = require("./benchmark-subprocess.js");
+const { runSubprocessTrial, parseTrialOptions } = require("./benchmark-subprocess.js");
 const { policyActionNames } = require("./benchmark.js");
 
 const NUM_PREDICT = 512;
@@ -161,12 +161,12 @@ async function readInput() {
   catch { fail("invalid-adapter-input"); }
 }
 
-function runOllamaTrial({ scenario, seed, model, digest, employmentProfile, businessProfile, totalMs = 3600000, perMonthMs = 50000 }) {
+function runOllamaTrial({ scenario, seed, model, digest, employmentProfile, businessProfile, actionBudget, totalMs = 3600000, perMonthMs = 50000 }) {
   checkIdentity(model, digest);
   const totals = Object.fromEntries(REPORTED_COUNTS.map(key => [key, 0]));
   let receipts = 0;
   let guardFailure = null;
-  const result = runSubprocessTrial({ scenario, seed, employmentProfile, businessProfile, command: process.execPath,
+  const result = runSubprocessTrial({ scenario, seed, employmentProfile, businessProfile, actionBudget, command: process.execPath,
     args: [__filename, "decide", model, digest], totalMs, perMonthMs, trustedModelOutput: true,
     collectFailure(stderr) {
       const diagnostic = JSON.parse(stderr);
@@ -196,13 +196,10 @@ async function main(args) {
     process.stderr.write(JSON.stringify(result.receipt) + "\n");
     process.stdout.write(JSON.stringify(result.batch) + "\n");
   } else if (mode === "trial" && rest.length >= 4 && /^\d+$/.test(rest[1])) {
-    const profiles = {};
-    for (let i = 4; i < rest.length; i += 2) {
-      const key = rest[i] === "--employment-profile" ? "employmentProfile" : rest[i] === "--business-profile" ? "businessProfile" : null;
-      if (!key || !rest[i + 1] || Object.hasOwn(profiles, key)) fail("invalid-adapter-command");
-      profiles[key] = rest[i + 1];
-    }
-    const result = runOllamaTrial({ scenario: rest[0], seed: Number(rest[1]), model: rest[2], digest: rest[3], ...profiles });
+    let options;
+    try { options = parseTrialOptions(rest.slice(4)); }
+    catch { fail("invalid-adapter-command"); }
+    const result = runOllamaTrial({ scenario: rest[0], seed: Number(rest[1]), model: rest[2], digest: rest[3], ...options });
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     if (result.status !== "complete") process.exitCode = 1;
   } else fail("invalid-adapter-command");

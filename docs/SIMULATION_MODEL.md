@@ -295,7 +295,19 @@ const report = runSubprocessTrial({
 });
 ```
 
-The defaults permit one direct child invocation per month, at most 5 seconds
+Both subprocess and local Ollama trial CLIs accept `--action-budget N`
+(1–50), `--per-month-ms MS` (1–60,000), and `--total-ms MS`
+(1–3,600,000). Supply each at most once as a positive decimal integer.
+Subprocess options precede the `--` separator; executable arguments after it
+are untouched. For example, to compare slower but equally bounded batches:
+
+```sh
+node benchmark-subprocess.js bootstrap 42 --action-budget 8 --per-month-ms 50000 --total-ms 3600000 -- node tests/fixtures/benchmark-policy.cjs market
+```
+
+These values are recorded in the evaluator receipt and must match across
+policies; the committed campaign can pin them before execution. Defaults are
+unchanged. The defaults permit one direct child invocation per month, at most 5 seconds
 per invocation and 120 seconds of aggregate elapsed time, including scoring
 and observation preparation. Each child has a 1 MiB input and 256 KiB limit
 per stdout/stderr stream. The evaluator invokes the executable without a shell,
@@ -339,6 +351,14 @@ node benchmark-ollama.js trial bootstrap 42 gpt-oss:20b <digest>
 ```
 
 Replace `<digest>` with the installed model's digest (no angle brackets).
+For a different shared evaluator budget, append the same three flags after
+the model digest; there is no `--` separator for the Ollama trial CLI. Its
+default is four actions, 50,000 ms per child and 3,600,000 ms total. Changing
+the time allowance does not change the adapter's internal 45-second request
+limit or fixed context/token limits. The selected action budget also
+controls the structured response schema. For example, append
+`--action-budget 8 --per-month-ms 50000 --total-ms 3600000` to the command above.
+
 Keep the daemon and installed model unchanged throughout a trial and disable
 cloud inference in Ollama. The adapter requires matching model/tag and digest
 before and after every generation, a local GGUF model in the list and show

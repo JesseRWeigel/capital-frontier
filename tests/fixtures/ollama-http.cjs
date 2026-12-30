@@ -27,6 +27,7 @@ const server = http.createServer(async (req, res) => {
       assert.ok(!body.format.properties.actions.items.properties.name.enum.includes("advanceMonth"));
       assert.equal(body.messages.length, 2);
       const input = JSON.parse(body.messages[1].content);
+      if (mode === "budget-probe") assert.equal(input.actionBudget, 2);
       assert.equal(body.format.properties.actions.maxItems, input.actionBudget);
       assert.ok(!Object.hasOwn(input.observation, "seed"));
       assert.ok(input.observation.netWorthHistory.length <= 12);
@@ -45,7 +46,7 @@ const server = http.createServer(async (req, res) => {
           { name: "buyAsset", args: ["vti", 100], score: 9001 }] : [])] : [];
       const content = mode === "top-array-overbudget" ? JSON.stringify(Array(5).fill(null)) : mode === "top-array" ? JSON.stringify([null]) : mode === "score" ? JSON.stringify({ version: 1, actions, score: 9001 }) :
         mode === "illegal" ? JSON.stringify({ version: 1, actions: [{ name: "advanceMonth", args: [] }] }) :
-        (mode === "many" || mode === "late" && input.observation.monthsElapsed === 2 ||
+        (mode === "budget-probe" || mode === "many" || mode === "late" && input.observation.monthsElapsed === 2 ||
           ["employment", "employment-business"].includes(mode) && input.observation.monthsElapsed === 3) ?
           JSON.stringify({ version: 1, actions: Array(5).fill({ name: "dismissEvent", args: [] }), score: 9001 }) :
         (mode === "changed-malformed" || ["late", "mixed"].includes(mode) && input.observation.monthsElapsed === 1) ? "not JSON" :
