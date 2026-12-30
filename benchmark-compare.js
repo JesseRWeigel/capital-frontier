@@ -140,7 +140,14 @@ function compareReceipts(bundle, expectedCampaignSha256) {
       const control = [t.marketPathSha256, t.terminal.initialNetWorth];
       if (planned.get(key) === null) planned.set(key, control);
       else assert(JSON.stringify(planned.get(key)) === JSON.stringify(control), "Paired market path or opening wealth mismatch.");
+      const markedFields = ["monthEndDerivativeMarkedNetWorthDrawdownDollars",
+        "monthEndDerivativeMarkedNetWorthDrawdownFraction", "nonpositiveDerivativeMarkedNetWorthMonths"];
+      const marked = markedFields.map(k => t.risk[k]);
+      const hasMarked = markedFields.some(k => Object.hasOwn(t.risk, k));
+      if (hasMarked) assert(marked.slice(0, 2).every(value => finite(value) && value >= 0) &&
+        integer(marked[2]) && marked[2] <= E.GAME_MONTHS, "Invalid derivative-marked risk diagnostics.");
       receipts.set(key, { transcriptSha256: receipt.transcriptSha256, terminalNetWorth: t.terminal.terminalNetWorth, terminalCash: t.terminal.terminalCash,
+        ...(hasMarked ? { derivativeMarkedRisk: { drawdownDollars: marked[0], drawdownFraction: marked[1], nonpositiveMonths: marked[2] } } : {}),
         bankruptcies: t.terminal.bankruptcies, marginCalls: t.terminal.marginCalls,
         drawdownDollars: t.risk.monthEndRawNetWorthDrawdownDollars, rejectedActions: t.actions.rejected,
         outputFaultMonths: receipt.policyOutputFaults.months, consumedSlots: receipt.totalConsumedSlots });

@@ -36,6 +36,14 @@ test("opt-in employment reporting does not change baseline game or runner receip
       assert.deepEqual(matched, trial);
       // Keep the existing non-derivative fixture convention.
       delete trial.terminal.derivativeExecutionVersion;
+      // Legacy receipt fingerprint excludes the new independent diagnostic.
+      // Without derivatives the marked and raw measures must be identical.
+      assert.equal(trial.risk.monthEndDerivativeMarkedNetWorthDrawdownDollars, trial.risk.monthEndRawNetWorthDrawdownDollars);
+      assert.equal(trial.risk.monthEndDerivativeMarkedNetWorthDrawdownFraction, trial.risk.monthEndRawNetWorthDrawdownFraction);
+      assert.equal(trial.risk.nonpositiveDerivativeMarkedNetWorthMonths, trial.risk.nonpositiveRawNetWorthMonths);
+      delete trial.risk.monthEndDerivativeMarkedNetWorthDrawdownDollars;
+      delete trial.risk.monthEndDerivativeMarkedNetWorthDrawdownFraction;
+      delete trial.risk.nonpositiveDerivativeMarkedNetWorthMonths;
     }
   }
   assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),

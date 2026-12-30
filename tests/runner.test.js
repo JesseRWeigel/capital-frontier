@@ -152,3 +152,37 @@ test("same-month business flipping cannot generate cash across a matched full ca
   assert.ok(active.actions.successful > 0);
   assert.ok(active.terminal.terminalNetWorth < passive.terminal.terminalNetWorth);
 });
+
+test("derivative-inclusive risk tracks recoverable margin and signed option marks, not just cash", () => {
+  const scenario = "bootstrap", seed = 42;
+  const policy = ctx => {
+    if (JSON.parse(ctx.observe()).monthsElapsed === 0) {
+      assert.equal(JSON.parse(ctx.request(action("openFuture", "btc", "long", 10000))).ok, true);
+      assert.equal(JSON.parse(ctx.request(action("openOption", "vti", "call", 5000))).ok, true);
+    }
+  };
+  const run = runTrial({ scenario, seed, policy });
+  const session = createBenchmarkSession(scenario, seed);
+  const snapshot = () => {
+    const o = JSON.parse(session.observe());
+    return { raw: o.netWorth, marked: Math.round((o.netWorth + o.derivatives.reduce((sum, d) =>
+      sum + (d.type === "future" ? d.marginBalance : E.optionValue(o, d)), 0)) * 100) / 100 };
+  };
+  const series = [snapshot()];
+  policy({ observe: session.observe, request: session.step });
+  for (let i = 0; i < E.GAME_MONTHS; i++) {
+    session.step(action("advanceMonth"));
+    series.push(snapshot());
+  }
+  assert.ok(series.some(o => o.marked !== o.raw));
+  const values = series.map(o => o.marked);
+  const drawdown = Math.max(...values.map((v, i) => Math.max(...values.slice(0, i + 1)) - v));
+  const fraction = Math.max(...values.map((v, i) => {
+    const peak = Math.max(...values.slice(0, i + 1));
+    return peak > 0 ? (peak - v) / peak : 0;
+  }));
+  assert.equal(run.risk.monthEndDerivativeMarkedNetWorthDrawdownDollars, Math.round(drawdown * 100) / 100);
+  assert.equal(run.risk.monthEndDerivativeMarkedNetWorthDrawdownFraction, Math.round(fraction * 1e8) / 1e8);
+  assert.equal(run.risk.nonpositiveDerivativeMarkedNetWorthMonths, values.slice(1).filter(v => v <= 0).length);
+  assert.deepEqual(run.terminal, JSON.parse(session.result()));
+});

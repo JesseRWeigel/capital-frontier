@@ -40,6 +40,13 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
   let maxDollars = 0;
   let maxFraction = 0;
   let nonpositiveMonths = 0;
+  // Diagnostic mark only: a future's signed margin balance and an option's
+  // current voluntary closeout proceeds are recoverable value, not spent
+  // cash. Keep the legacy raw measure and policy observations unchanged.
+  const markedWorth = o => round(o.netWorth + o.derivatives.reduce((sum, position) =>
+    sum + (position.type === "future" ? position.marginBalance : E.optionValue(o, position)), 0));
+  let markedPeak = markedWorth(final);
+  let markedMaxDollars = 0, markedMaxFraction = 0, markedNonpositiveMonths = 0;
   // Evaluator-only diagnostics. They neither enter the policy observation nor
   // change the prior default receipt, and count only executed actions.
   let successfulLaunches = 0, voluntarySales = 0, firstLaunchMonth = null;
@@ -99,6 +106,11 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
     maxDollars = Math.max(maxDollars, peak - final.netWorth);
     if (peak > 0) maxFraction = Math.max(maxFraction, (peak - final.netWorth) / peak);
     if (final.netWorth <= 0) nonpositiveMonths++;
+    const marked = markedWorth(final);
+    markedPeak = Math.max(markedPeak, marked);
+    markedMaxDollars = Math.max(markedMaxDollars, markedPeak - marked);
+    if (markedPeak > 0) markedMaxFraction = Math.max(markedMaxFraction, (markedPeak - marked) / markedPeak);
+    if (marked <= 0) markedNonpositiveMonths++;
     if (reportOwnership) {
       minimumMonthEndCash = Math.min(minimumMonthEndCash, final.cash);
       if (final.cash < 0) {
@@ -135,7 +147,10 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
     risk: {
       monthEndRawNetWorthDrawdownDollars: round(maxDollars),
       monthEndRawNetWorthDrawdownFraction: round(maxFraction, 8),
-      nonpositiveRawNetWorthMonths: nonpositiveMonths
+      nonpositiveRawNetWorthMonths: nonpositiveMonths,
+      monthEndDerivativeMarkedNetWorthDrawdownDollars: round(markedMaxDollars),
+      monthEndDerivativeMarkedNetWorthDrawdownFraction: round(markedMaxFraction, 8),
+      nonpositiveDerivativeMarkedNetWorthMonths: markedNonpositiveMonths
     },
     marketPathSha256: marketPath.digest("hex"),
     endingVtiPrice: final.prices.vti
