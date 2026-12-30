@@ -637,7 +637,9 @@ node benchmark-compare.js evaluator-bundle.json --expect-campaign SHA256_FROM_PL
 The SHA-256 commitment covers the case selectors (scenario, seed and both
 profiles) and unique policy IDs regardless of their order in the bundle. A
 changed case or policy set refuses comparison; every report includes its
-campaign fingerprint.
+campaign fingerprint. Before emitting a fingerprint, the planner checks scenario IDs
+and optional employment/business profile names against the same validation used
+by the simulation, so a typo cannot create an unlaunchable committed campaign.
 
 For stronger campaign controls, add an optional top-level `evaluation`
 object to the plan and preserve it unchanged in the completed bundle.

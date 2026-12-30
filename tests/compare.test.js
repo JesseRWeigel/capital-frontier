@@ -262,3 +262,47 @@ test("real plan, bundle and compare CLIs preserve pinned model identities and re
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test("campaign preflight refuses cases the actual benchmark CLI cannot launch", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const { campaignSha256 } = require("../benchmark-compare.js");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-case-preflight-"));
+  const plan = { version: 1, cases: [{ scenario: "bootstrap", seed: 42 }],
+    policies: [{ id: "cash", receipts: [] }, { id: "market", receipts: [] }] };
+  const planPath = path.join(temp, "plan.json");
+  const cli = (file, ...args) => spawnSync(process.execPath, [path.join(__dirname, "..", file), ...args], { encoding: "utf8" });
+  try {
+    for (const [field, value, message] of [
+      ["scenario", "not-a-scenario", /Unknown benchmark scenario/],
+      ["scenario", "constructor", /Unknown benchmark scenario/],
+      ["employmentProfile", "employment-gap-60-v1", /Unknown benchmark employment profile/],
+      ["employmentProfile", "__proto__", /Unknown benchmark employment profile/],
+      ["businessProfile", "business-demand-stress-v2", /Unknown benchmark business profile/]
+    ]) {
+      const invalid = structuredClone(plan);
+      invalid.cases[0][field] = value;
+      fs.writeFileSync(planPath, JSON.stringify(invalid));
+      const before = cli("benchmark-compare.js", "--campaign-sha256", planPath);
+      const launch = cli("benchmark-subprocess.js", invalid.cases[0].scenario, "42",
+        ...(field === "employmentProfile" ? ["--employment-profile", value] : []),
+        ...(field === "businessProfile" ? ["--business-profile", value] : []),
+        "--", process.execPath, "-e", "throw new Error('policy must not launch')");
+      assert.equal(launch.status, 1);
+      assert.match(launch.stderr, message);
+      assert.equal(before.status, 1, `preflight accepted invalid ${field}=${value}`);
+      assert.equal(before.stdout, "");
+      assert.match(before.stderr, message);
+    }
+    const valid = structuredClone(plan);
+    valid.cases[0].employmentProfile = "employment-gap-6-v1";
+    valid.cases[0].businessProfile = "business-demand-stress-v1";
+    fs.writeFileSync(planPath, JSON.stringify(valid));
+    const fingerprint = cli("benchmark-compare.js", "--campaign-sha256", planPath);
+    assert.equal(fingerprint.status, 0, fingerprint.stderr);
+    assert.equal(fingerprint.stdout.trim(), campaignSha256(valid));
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
