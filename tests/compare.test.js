@@ -157,3 +157,24 @@ test("assembles a committed plan from separately stored receipts without manual 
   assert.throws(() => assembleBundle(plan, entries, "b".repeat(64)), /Campaign fingerprint mismatch/);
   assert.throws(() => assembleBundle({ ...plan, policies: fixture.policies }, entries, expected), /empty receipts/);
 });
+
+test("comparison retains derivative-marked diagnostics without inventing them for historical receipts", () => {
+  const b = structuredClone(fixture);
+  for (const p of b.policies) for (const r of p.receipts) {
+    delete r.trial.risk.monthEndDerivativeMarkedNetWorthDrawdownDollars;
+    delete r.trial.risk.monthEndDerivativeMarkedNetWorthDrawdownFraction;
+    delete r.trial.risk.nonpositiveDerivativeMarkedNetWorthMonths;
+  }
+  const risk = b.policies[1].receipts[0].trial.risk;
+  Object.assign(risk, {
+    monthEndDerivativeMarkedNetWorthDrawdownDollars: 999,
+    monthEndDerivativeMarkedNetWorthDrawdownFraction: 0.1,
+    nonpositiveDerivativeMarkedNetWorthMonths: 0
+  });
+  const result = compareReceipts(b);
+  const observed = result.cases.flatMap(c => c.outcomes).find(o => o.derivativeMarkedRisk);
+  assert.deepEqual(observed.derivativeMarkedRisk, { drawdownDollars: 999, drawdownFraction: 0.1, nonpositiveMonths: 0 });
+  assert.equal(result.cases.flatMap(c => c.outcomes).filter(o => o.derivativeMarkedRisk).length, 1);
+  delete risk.monthEndDerivativeMarkedNetWorthDrawdownFraction;
+  assert.throws(() => compareReceipts(b), /Invalid derivative-marked risk/);
+});
