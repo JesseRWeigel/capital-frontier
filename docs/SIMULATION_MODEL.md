@@ -573,6 +573,25 @@ failed trials for diagnosis rather than cherry-picking successful seeds.
 A public example seed is not a secret holdout; the evaluator must choose
 unused holdout seeds if it wants a genuinely unseen evaluation.
 
+To prevent a later bundle from silently dropping difficult cases or changing
+policy labels, save the plan (with empty receipt arrays) before running any
+trials and record its fingerprint in an evaluator-controlled, independently
+retained location:
+
+```bash
+node benchmark-compare.js --campaign-sha256 evaluator-plan.json
+node benchmark-compare.js evaluator-bundle.json --expect-campaign SHA256_FROM_PLAN
+```
+
+The SHA-256 commitment covers the case selectors (scenario, seed and both
+profiles) and unique policy IDs regardless of their order in the bundle. A
+changed case or policy set refuses comparison; every report includes its
+campaign fingerprint. It does not attest to when the commitment was made,
+freeze a model/executable or compute settings, authenticate receipts, or
+make public seeds secret. Without an independently retained expected
+fingerprint, the ordinary comparison alone cannot detect selective omission
+from both the plan and the receipts.
+
 The comparator refuses duplicate, missing, wrong-profile or incomplete
 receipts, unequal market paths/opening wealth, mismatched simulation versions
 or action/compute/adapter settings, and a changed adapter identity within a

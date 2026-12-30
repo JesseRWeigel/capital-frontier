@@ -93,3 +93,25 @@ test("rejects unreconciled output fault slots", () => {
   b.policies[0].receipts[0].totalConsumedSlots = 4;
   assert.equal(compareReceipts(b).cases[0].outcomes[0].outputFaultMonths, 1);
 });
+
+test("a precommitted campaign fingerprint detects selective case removal and policy relabeling", () => {
+  const { campaignSha256 } = require("../benchmark-compare.js");
+  const digest = campaignSha256(fixture);
+  assert.match(digest, /^[a-f0-9]{64}$/);
+  const reorder = structuredClone(fixture);
+  reorder.cases.reverse();
+  reorder.policies.reverse();
+  assert.equal(campaignSha256(reorder), digest);
+  assert.equal(compareReceipts(reorder, digest).campaignSha256, digest);
+
+  const subset = structuredClone(fixture);
+  subset.cases.pop();
+  for (const p of subset.policies) p.receipts = p.receipts.filter(r => r.seed === 307);
+  assert.equal(compareReceipts(subset).caseCount, 1);
+  assert.throws(() => compareReceipts(subset, digest), /Campaign fingerprint mismatch/);
+  const relabeled = structuredClone(fixture);
+  relabeled.policies[0].id = "different";
+  assert.throws(() => compareReceipts(relabeled, digest), /Campaign fingerprint mismatch/);
+  assert.throws(() => compareReceipts(fixture, "bad"), /Invalid expected campaign fingerprint/);
+  assert.throws(() => campaignSha256({ ...fixture, cases: [...cases, cases[0]] }), /Duplicate planned case/);
+});
