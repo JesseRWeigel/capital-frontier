@@ -106,3 +106,35 @@ test("CLI error returns nonzero, machine-readable invalid report with no score",
   assert.equal(report.failure.kind, "child-exit");
   assert.ok(!Object.hasOwn(report, "trial"));
 });
+
+test("CLI exposes pinned action and compute budgets while preserving child argument separation", () => {
+  const cli = join(__dirname, "..", "benchmark-subprocess.js");
+  const child = spawnSync(process.execPath, [cli, "bootstrap", "42",
+    "--action-budget", "2", "--per-month-ms", "1000", "--total-ms", "60000",
+    "--", process.execPath, worker, "budget-probe", "--action-budget", "99"],
+    { encoding: "utf8", timeout: 30000 });
+  assert.equal(child.status, 1, child.stderr);
+  const report = JSON.parse(child.stdout);
+  assert.equal(report.failure.kind, "action-budget");
+  assert.equal(report.actionBudget, 2);
+  assert.equal(report.compute.perMonthMs, 1000);
+  assert.equal(report.compute.totalMs, 60000);
+  assert.equal(report.compute.policyInvocations, 1);
+  assert.equal(report.monthsCompleted, 0);
+});
+
+test("CLI rejects invalid, duplicate and out-of-range budget flags before launching a policy", () => {
+  const cli = join(__dirname, "..", "benchmark-subprocess.js");
+  for (const options of [
+    ["--action-budget", "0"], ["--action-budget", "51"], ["--action-budget", "1e1"],
+    ["--per-month-ms", "60001"], ["--total-ms", "3600001"],
+    ["--per-month-ms", "1.5"], ["--action-budget", "1", "--action-budget", "2"],
+    ["--total-ms"], ["--unknown", "5"]
+  ]) {
+    const child = spawnSync(process.execPath, [cli, "bootstrap", "42", ...options,
+      "--", process.execPath, worker, "hang"], {encoding: "utf8", timeout: 5000});
+    assert.equal(child.status, 1, options.join(" "));
+    assert.equal(child.stdout, "");
+    assert.match(child.stderr, /Invalid benchmark configuration/);
+  }
+});

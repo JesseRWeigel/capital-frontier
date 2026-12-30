@@ -12,6 +12,30 @@ const DEFAULT_TOTAL_MS = 120000;
 const MAX_INPUT_BYTES = 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
 
+// Parse evaluator controls before "--"; never interpret child arguments as
+// evaluator flags. Both CLI adapters use identical names and validation.
+function parseTrialOptions(args) {
+  const profiles = { "--employment-profile": "employmentProfile", "--business-profile": "businessProfile" };
+  const budgets = {
+    "--action-budget": ["actionBudget", 50],
+    "--per-month-ms": ["perMonthMs", 60000],
+    "--total-ms": ["totalMs", 3600000]
+  };
+  const options = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const flag = args[i], raw = args[i + 1];
+    const budget = Object.hasOwn(budgets, flag) ? budgets[flag] : undefined;
+    const key = budget?.[0] ?? (Object.hasOwn(profiles, flag) ? profiles[flag] : undefined);
+    if (!key || !raw || raw.startsWith("--") || Object.hasOwn(options, key)) throw new Error("Invalid trial options.");
+    if (budget) {
+      const value = /^[0-9]+$/.test(raw) ? Number(raw) : NaN;
+      if (!Number.isSafeInteger(value) || value < 1 || value > budget[1]) throw new RangeError("Invalid trial budget.");
+      options[key] = value;
+    } else options[key] = raw;
+  }
+  return options;
+}
+
 class PolicyFailure extends Error {
   constructor(kind, month) {
     super(kind);
@@ -173,19 +197,13 @@ function runSubprocessTrial({
 if (require.main === module) {
   const [, , scenario, rawSeed, ...rest] = process.argv;
   try {
-    const profiles = {};
-    let i = 0;
-    while (i < rest.length && rest[i] !== "--") {
-      const key = rest[i] === "--employment-profile" ? "employmentProfile" : rest[i] === "--business-profile" ? "businessProfile" : null;
-      if (!key || !rest[i + 1] || Object.hasOwn(profiles, key)) throw new Error("Invalid profile options.");
-      profiles[key] = rest[i + 1];
-      i += 2;
+    const i = rest.indexOf("--");
+    if (i < 0 || !rest[i + 1] || !/^\d+$/.test(rawSeed || "")) {
+      throw new Error("Usage: node benchmark-subprocess.js SCENARIO UINT32_SEED [--employment-profile PROFILE] [--business-profile PROFILE] [--action-budget N] [--per-month-ms MS] [--total-ms MS] -- EXECUTABLE [ARGS...]");
     }
-    const [separator, command, ...args] = rest.slice(i);
-    if (separator !== "--" || !/^\d+$/.test(rawSeed || "")) {
-      throw new Error("Usage: node benchmark-subprocess.js SCENARIO UINT32_SEED [--employment-profile PROFILE] [--business-profile PROFILE] -- EXECUTABLE [ARGS...]");
-    }
-    const result = runSubprocessTrial({ scenario, seed: Number(rawSeed), ...profiles, command, args });
+    const options = parseTrialOptions(rest.slice(0, i));
+    const [command, ...args] = rest.slice(i + 1);
+    const result = runSubprocessTrial({ scenario, seed: Number(rawSeed), ...options, command, args });
     process.stdout.write(JSON.stringify(result, null, 2) + "\n");
     if (result.status !== "complete") process.exitCode = 1;
   } catch (error) {
@@ -194,4 +212,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { runSubprocessTrial };
+module.exports = { runSubprocessTrial, parseTrialOptions };
