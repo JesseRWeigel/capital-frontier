@@ -776,3 +776,18 @@ test("a partial sale spanning two lots preserves the unsold basis of the newer l
   assert.ok(Math.abs(state.portfolio.vti.costBasis - 10000) < 1e-7);
   assert.equal(state.portfolio.vti.lots.length, 1);
 });
+
+test("Treasury bill carry is paid once as cash income, not also as price appreciation", () => {
+  for (const [create, expectedPrice] of [[E.createGame, 99.9391], [E.createBenchmarkGame, 100.294]]) {
+    const state = create("bootstrap", 42);
+    assert.equal(E.buyAsset(state, "tbill", 10000).ok, true);
+    const openingValue = state.prices.tbill * state.portfolio.tbill.units;
+    const expectedInterest = openingValue * Math.max(0.002, (state.metrics.fedRate - 0.2) / 100) / 12;
+    assert.equal(E.advanceMonth(state).ok, true);
+    assert.ok(Math.abs(state.taxes[2026].interest - expectedInterest) < 1e-9);
+    // Seed 42's opening-month non-carry rate sensitivity, risk sentiment
+    // and seeded price shocks, rounded to four places.
+    assert.ok(state.prices.tbill === expectedPrice,
+      `price ${state.prices.tbill} must not include a second policy-rate yield`);
+  }
+});

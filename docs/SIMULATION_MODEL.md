@@ -19,7 +19,7 @@ Variables mean-revert toward long-run anchors while influencing one another. Pol
 
 ## Market returns
 
-Each asset has an annual drift, volatility, income yield, and sensitivities to growth, inflation, rates, and risk appetite. Monthly returns combine these factors with seeded shocks. The model includes fractional units and execution costs.
+Each asset has an annual drift, volatility, income yield, and sensitivities to growth, inflation, rates, and risk appetite. Monthly price returns combine price drift and market factors with seeded shocks; income is paid separately. Treasury bills distribute the current modeled annual policy rate minus 0.2 percentage points (floor 0.2%) monthly from the opening holding and price. Their quote has zero annual drift, while retaining low-volatility price and rate/sentiment changes. The browser and benchmark asset catalog display that same variable income yield. The model includes fractional units and execution costs.
 
 This is a stylized factor model. It does not reproduce an exchange order book, intraday trading, issuer-specific fundamentals, or live prices.
 
@@ -77,12 +77,12 @@ legal action methods as the browser game. It separates macro, public-market
 and event random draws from operating-business, property and venture-project
 draws. Thus owning an extra business does not silently change the market shocks
 or event schedule in a paired run. Ordinary `createGame` campaigns and old
-saves retain their original random trajectories.
+saves retain their original random streams (the market price rule below applies to future advances).
 
 Compare policies on identical sets of scenarios and seeds, including losses.
 Private operating risks still share a stream, so acquiring a different number
 of businesses, properties or projects can change their private outcomes.
-However, benchmark market-model version 2 keeps every public quote common
+However, benchmark market-model versions 2 and 3 keep every public quote common
 across policies for a given seed, even when one selects event protection.
 In ordinary campaigns the original protection mechanic still dampens falling
 prices. In benchmarks it instead pays a cash settlement for 35% of observed
@@ -150,8 +150,12 @@ complete report uses nominal, simulated dollars:
 - Starting net worth, insolvency count and margin-call count are also reported
   to aid interpretation. Use the same starting scenario/seed set for comparisons.
 
-A complete report also includes `marketModelVersion: 2` to distinguish this
-common-price protection convention from earlier results, and
+A complete report also includes `marketModelVersion: 3`. Version 2 introduced
+common-price protection; version 3 removes duplicate Treasury bill carry from
+price appreciation while retaining cash income and the same seeded market shocks.
+Existing saves retain past prices and balances, but new monthly advances use
+the corrected rule. Start fresh and compare only matching market versions.
+The result includes
 `businessValuationVersion: 1` for the operating-history appraisal above.
 Older reports without the latter field use immediate mature business marks;
 do not compare their business allocation results directly with new trials. The
@@ -443,7 +447,7 @@ into a single leaderboard without identifying the mix.
 
 This hypothetical model sensitivity profile is **not** a calibrated business
 forecast. It is separate from the employment stress profile, and it leaves
-ordinary browser gameplay, saves, market-model version 2, and the scorer
+ordinary browser gameplay, saves, the market model, and the scorer
 unchanged. Label benchmark receipts by both profile selectors; compare only
 matching profiles when ranking policies. The public schedule is reproducible,
 not a blind test.

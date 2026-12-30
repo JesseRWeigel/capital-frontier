@@ -431,12 +431,13 @@
       <div class="asset-head"><span>Market</span><span>Price</span><span>1 month</span><span>Trend</span><span></span></div>
       ${D.ASSETS.map((asset) => {
         const locked = game.year < (asset.unlockYear || E.START_YEAR);
+        const incomeYield = E.assetIncomeYield(game, asset.id);
         const history = game.priceHistory[asset.id];
         const previous = history[history.length - 2] || history[0];
         const change = (game.prices[asset.id] / previous - 1) * 100;
         return `<div class="asset-row ${locked ? "locked-row" : ""}">
           <div class="asset-name"><b>${esc(asset.symbol)} · ${esc(asset.name)}</b><small>${locked ? `Unlocks ${asset.unlockYear}` : esc(asset.class)}</small></div>
-          <div class="asset-price"><strong>${asset.id === "btc" || asset.id === "eth" ? money(game.prices[asset.id], true) : `$${game.prices[asset.id].toFixed(2)}`}</strong><small>${asset.yield ? `${percent(asset.yield * 100)} yield` : "No yield"}</small></div>
+          <div class="asset-price"><strong>${asset.id === "btc" || asset.id === "eth" ? money(game.prices[asset.id], true) : `$${game.prices[asset.id].toFixed(2)}`}</strong><small>${incomeYield ? `${percent(incomeYield * 100)} yield` : "No yield"}</small></div>
           <strong class="${change >= 0 ? "up" : "down"}">${signedPercent(change)}</strong>
           <canvas class="asset-spark" data-spark="${asset.id}" width="84" height="32" aria-label="${esc(asset.symbol)} price trend"></canvas>
           <div class="asset-action"><button class="secondary" type="button" data-action="open-trade" data-asset="${asset.id}" ${locked ? "disabled" : ""}>Trade</button></div>

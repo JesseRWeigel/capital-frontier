@@ -14,17 +14,17 @@ const gap6 = "employment-gap-6-v1";
 const gap12 = "employment-gap-12-v1";
 
 test("opt-in employment reporting does not change baseline game or runner receipts", () => {
-  // Pre-change golden fixture from public main 51f4589b, exact serialized bytes.
+  // Exact serialized market-model-v3 fixture; the Treasury bill quote and
+  // catalog yield intentionally differ from the older market-version-2 receipt.
   const baseline = { game: E.serialize(E.createGame("bootstrap", 113)),
     observations: [createBenchmarkSession("bootstrap", 113).observe()], trials: [] };
   for (const scenario of ["bootstrap", "leveraged", "technologist"]) {
     for (const policy of [cashOnly, monthlyBroadMarket]) {
       const trial = runTrial({ scenario, seed: 113, policy });
-      // These policies never sell spot assets, so their economics must stay
-      // byte-identical to the historical fixture apart from the explicit
-      // version marker for FIFO execution.
+      // Explicit execution/model markers prevent comparing incompatible receipts.
       assert.equal(trial.terminal.assetExecutionVersion, 2);
-      baseline.trials.push({ ...trial, terminal: { ...trial.terminal, assetExecutionVersion: 1 } });
+      assert.equal(trial.terminal.marketModelVersion, 3);
+      baseline.trials.push(trial);
       const matched = runTrial({ scenario, seed: 113, policy, employmentProfile: control });
       assert.equal(matched.employmentProfile, control);
       assert.equal(matched.terminal.employmentStress.unemployedMonths, 0);
@@ -35,7 +35,7 @@ test("opt-in employment reporting does not change baseline game or runner receip
     }
   }
   assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
-    "a160ed1167b910c73a08b0d218c29f8d695ed9f041c4ee993a10c23bc64e80f5");
+    "7bcf38acd25ab6bc36cc6817155c9c4a93e814c2f84fa521738b5a9df4fda9bb");
 });
 
 test("both profiles expose only current monthly gross wage and book exactly that wage through year boundaries", () => {
@@ -79,7 +79,7 @@ test("both profiles expose only current monthly gross wage and book exactly that
       worstMonthEndCash: Math.round(worst * 100) / 100, businessLaunches: []
     });
     assert.equal(result.accountingVersion, 1);
-    assert.equal(result.marketModelVersion, 2);
+    assert.equal(result.marketModelVersion, 3);
   }
 });
 

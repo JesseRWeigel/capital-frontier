@@ -884,11 +884,17 @@
     }
   }
 
+  function assetIncomeYield(state, assetId) {
+    return assetId === "tbill"
+      ? Math.max(0.002, (state.metrics.fedRate - 0.2) / 100)
+      : getAsset(assetId)?.yield ?? 0;
+  }
+
   function processDividends(state) {
     const ledger = taxLedger(state);
     Object.entries(state.portfolio).forEach(([id, holding]) => {
       const asset = getAsset(id);
-      const yieldRate = asset.id === "tbill" ? Math.max(0.002, (state.metrics.fedRate - 0.2) / 100) : asset.yield;
+      const yieldRate = assetIncomeYield(state, id);
       if (!yieldRate) return;
       const distribution = holding.units * state.prices[id] * yieldRate / 12;
       state.cash += distribution;
@@ -947,8 +953,9 @@
       const rateMove = (deltaRate / 100) * (asset.rateBeta || 0);
       const sentiment = state.metrics.riskAppetite * asset.vol * 0.04;
       const shock = normal(state, true) * asset.vol / Math.sqrt(12);
-      let annualDrift = asset.drift + macro + inflation + trend;
-      if (asset.id === "tbill") annualDrift = Math.max(0.002, (state.metrics.fedRate - 0.2) / 100);
+      // Treasury-bill carry is already distributed in processDividends.
+      // Keep the bill price low-volatility, without a second cash-rate drift.
+      const annualDrift = asset.id === "tbill" ? 0 : asset.drift + macro + inflation + trend;
       let monthlyReturn = annualDrift / 12 + rateMove + sentiment + shock;
       const priorPrice = state.prices[asset.id];
       // Preserve the browser campaign's original shield mechanic. Benchmark
@@ -1494,7 +1501,7 @@
   return {
     VERSION, START_YEAR, START_MONTH, GAME_MONTHS, MONTHS,
     createGame, createBenchmarkGame, benchmarkEmployment, benchmarkBusinessConditions, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
-    businessValue, propertyEquity, loanBalance, allocation, marginStatus, score,
+    businessValue, propertyEquity, loanBalance, allocation, marginStatus, score, assetIncomeYield,
     opportunitySignals, calculateTax, progressiveTax, amortizedPayment,
     buyAsset, sellAsset, buyBusiness, upgradeBusiness, sellBusiness, setReinvestment,
     buyProperty, sellProperty, takeLoan, repayLoan, borrowMargin, repayMargin,
