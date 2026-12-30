@@ -586,9 +586,23 @@ node benchmark-compare.js evaluator-bundle.json --expect-campaign SHA256_FROM_PL
 The SHA-256 commitment covers the case selectors (scenario, seed and both
 profiles) and unique policy IDs regardless of their order in the bundle. A
 changed case or policy set refuses comparison; every report includes its
-campaign fingerprint. It does not attest to when the commitment was made,
-freeze a model/executable or compute settings, authenticate receipts, or
-make public seeds secret. Without an independently retained expected
+campaign fingerprint.
+
+For stronger campaign controls, add an optional top-level `evaluation`
+object to the plan and preserve it unchanged in the completed bundle.
+It has the same shape as a comparison report's `evaluation` object:
+`actionBudget`, `versions` (all six scorer version fields), `compute`
+(`perMonthMs`, `totalMs`, `maxInputBytes`, `maxOutputBytesPerStream`),
+`outputSource` (`process-output` or `verified-model-reply`), and, for
+verified-model replies only, `adapter` (`protocol`, `numCtx`, `numPredict`,
+`requestMs`). Select these settings before evaluation, e.g. from a separate
+development run under the intended scorer and adapter configuration.
+The extended fingerprint commits to these settings in canonical field
+order; even a uniform change to all receipts is rejected. Plans without
+this optional object retain their original case-only fingerprint.
+
+Neither commitment attests to when it was made, freezes a model/executable,
+authenticates receipts, or makes public seeds secret. Without an independently retained expected
 fingerprint, the ordinary comparison alone cannot detect selective omission
 from both the plan and the receipts.
 
