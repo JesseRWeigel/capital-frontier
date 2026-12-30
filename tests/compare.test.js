@@ -181,3 +181,84 @@ test("comparison retains derivative-marked diagnostics without inventing them fo
   delete risk.monthEndDerivativeMarkedNetWorthDrawdownFraction;
   assert.throws(() => compareReceipts(b), /Invalid derivative-marked risk/);
 });
+
+test("model campaign commitments reject a uniform replacement under an unchanged policy label", () => {
+  const { campaignSha256 } = require("../benchmark-compare.js");
+  const { assembleBundle } = require("../benchmark-bundle.js");
+  const b = structuredClone(fixture);
+  for (const p of b.policies) for (const r of p.receipts) {
+    r.policyOutputFaults.source = "verified-model-reply";
+    r.adapter = { protocol: "ollama-local-v4", model: p.id + ":local", digest: (p.id === "cash" ? "a" : "b").repeat(64),
+      guardFailure: null, numCtx: 8192, numPredict: 512, requestMs: 45000, receipts: 240 };
+  }
+  b.evaluation = compareReceipts(b).evaluation;
+  const legacy = campaignSha256(b);
+  const plan = { ...b, policies: b.policies.map(p => ({
+    id: p.id, modelIdentity: { model: p.receipts[0].adapter.model, digest: p.receipts[0].adapter.digest }, receipts: []
+  })) };
+  const committed = campaignSha256(plan);
+  assert.notEqual(committed, legacy);
+  const entries = b.policies.flatMap(p => p.receipts.map(receipt => ({ policy: p.id, receipt }))).reverse();
+  const bundle = assembleBundle(plan, entries, committed);
+  assert.deepEqual(bundle.policies.map(p => p.modelIdentity), plan.policies.map(p => p.modelIdentity));
+  assert.equal(compareReceipts(bundle, committed).caseCount, 2);
+  assert.equal(campaignSha256({ ...plan, policies: [...plan.policies].reverse() }), committed);
+  const replacement = structuredClone(bundle);
+  for (const r of replacement.policies[0].receipts) r.adapter.digest = "c".repeat(64);
+  assert.throws(() => compareReceipts(replacement, committed), /Planned model identity mismatch/);
+  replacement.policies[0].modelIdentity.digest = "c".repeat(64);
+  assert.throws(() => compareReceipts(replacement, committed), /Campaign fingerprint mismatch/);
+  const partial = structuredClone(plan);
+  delete partial.policies[0].modelIdentity;
+  assert.throws(() => campaignSha256(partial), /model identities/);
+  const invalid = structuredClone(plan);
+  invalid.policies[0].modelIdentity.digest = "INVALID";
+  assert.throws(() => campaignSha256(invalid), /model identity/);
+  assert.throws(() => campaignSha256({ ...plan, evaluation: undefined }), /verified-model-reply/);
+});
+
+test("real plan, bundle and compare CLIs preserve pinned model identities and reject substitution", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-model-plan-"));
+  const write = (name, value) => {
+    const target = path.join(temp, name);
+    fs.writeFileSync(target, JSON.stringify(value));
+    return target;
+  };
+  const cli = (file, ...args) => spawnSync(process.execPath, [path.join(__dirname, "..", file), ...args],
+    { encoding: "utf8" });
+  try {
+    const b = structuredClone(fixture);
+    for (const p of b.policies) for (const r of p.receipts) {
+      r.policyOutputFaults.source = "verified-model-reply";
+      r.adapter = { protocol: "ollama-local-v4", model: p.id + ":local", digest: (p.id === "cash" ? "a" : "b").repeat(64),
+        guardFailure: null, numCtx: 8192, numPredict: 512, requestMs: 45000, receipts: 240 };
+    }
+    const plan = { version: 1, cases, evaluation: compareReceipts(b).evaluation,
+      policies: b.policies.map(p => ({ id: p.id, modelIdentity: { model: p.receipts[0].adapter.model,
+        digest: p.receipts[0].adapter.digest }, receipts: [] })) };
+    const planPath = write("plan.json", plan);
+    const fingerprint = cli("benchmark-compare.js", "--campaign-sha256", planPath);
+    assert.equal(fingerprint.status, 0, fingerprint.stderr);
+    const expected = fingerprint.stdout.trim();
+    const entries = b.policies.flatMap(p => p.receipts.map((r, i) =>
+      ["--receipt", p.id, write(p.id + i + ".json", r)])).flat();
+    const assembled = cli("benchmark-bundle.js", planPath, "--expect-campaign", expected, ...entries);
+    assert.equal(assembled.status, 0, assembled.stderr);
+    const compared = cli("benchmark-compare.js", write("bundle.json", JSON.parse(assembled.stdout)), "--expect-campaign", expected);
+    assert.equal(compared.status, 0, compared.stderr);
+    assert.deepEqual(JSON.parse(compared.stdout).policies, plan.policies.map(p => ({ policy: p.id, ...p.modelIdentity })));
+    for (const [i, r] of b.policies[1].receipts.entries()) {
+      r.adapter.digest = "c".repeat(64);
+      write("market" + i + ".json", r);
+    }
+    const substituted = cli("benchmark-bundle.js", planPath, "--expect-campaign", expected, ...entries);
+    assert.equal(substituted.status, 1);
+    assert.equal(substituted.stdout, "");
+    assert.match(substituted.stderr, /Planned model identity mismatch/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

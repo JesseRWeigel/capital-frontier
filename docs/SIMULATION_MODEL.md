@@ -652,6 +652,17 @@ The extended fingerprint commits to these settings in canonical field
 order; even a uniform change to all receipts is rejected. Plans without
 this optional object retain their original case-only fingerprint.
 
+For a verified-model-reply campaign with the evaluation settings above, pin
+the intended model identity for **every** policy by adding
+`"modelIdentity": {"model": "example:tag", "digest": "<64 lowercase SHA-256 hex characters>"}`
+to each policy entry alongside its ID and empty receipts array. Use the exact
+model tag and digest selected from trusted local metadata before evaluation.
+This optional v3 commitment binds IDs to named model digests independently of
+policy order. The bundle assembler preserves those fields and the comparator
+rejects even a uniform replacement of every receipt under one policy label.
+Partial identity plans are rejected; historical v1/v2 plans without identity
+fields keep their previous fingerprints and do not pin policy identity.
+
 To avoid manually pasting receipts into a large campaign bundle, keep each
 subprocess or adapter trial's JSON output in its own evaluator-controlled file.
 Starting with the original plan and independently retained digest, assemble
@@ -673,7 +684,7 @@ policy and case order. The command reads only supplied files and does not
 launch policy commands. Use a new output path (shell redirection can overwrite
 a file before the program starts).
 
-Neither commitment attests to when it was made, freezes a model/executable,
+No commitment attests to when it was made, physically freezes a model/executable,
 authenticates receipts, or makes public seeds secret. Without an independently retained expected
 fingerprint, the ordinary comparison alone cannot detect selective omission
 from both the plan and the receipts.
