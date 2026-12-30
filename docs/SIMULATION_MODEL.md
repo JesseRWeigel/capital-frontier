@@ -544,3 +544,49 @@ of nine trials ever launched and three had 204 consecutive negative month
 ends without a launch. The combined detailing terminal-wealth interaction
 was −$299,457.80 across the nine matched cases. These are fixed-simulator
 regression examples, not predictions about actual businesses.
+
+## Paired subprocess evaluation
+
+Use `node benchmark-compare.js evaluator-bundle.json` after running two or more
+trusted subprocess policies on the **same preselected** case list. The input
+schema is a JSON object:
+
+```json
+{
+  "version": 1,
+  "cases": [
+    {"scenario": "bootstrap", "seed": 307},
+    {"scenario": "leveraged", "seed": 809, "employmentProfile": "employment-gap-6-v1"}
+  ],
+  "policies": [
+    {"id": "policy-a", "receipts": []},
+    {"id": "policy-b", "receipts": []}
+  ]
+}
+```
+
+Replace each empty receipts array with the complete JSON output of
+`benchmark-subprocess.js` (or of `benchmark-ollama.js trial`) for every case.
+Receipt order does not matter. Keep development and evaluation bundles
+separate, choose evaluation seeds before inspecting outcomes, and retain
+failed trials for diagnosis rather than cherry-picking successful seeds.
+A public example seed is not a secret holdout; the evaluator must choose
+unused holdout seeds if it wants a genuinely unseen evaluation.
+
+The comparator refuses duplicate, missing, wrong-profile or incomplete
+receipts, unequal market paths/opening wealth, mismatched simulation versions
+or action/compute/adapter settings, and a changed adapter identity within a
+policy. It enforces the 240-month horizon, reconciles consumed action slots
+(including forfeitures), and retains bankruptcy, margin-call, drawdown,
+terminal cash, rejected actions and output-fault counts per case. The report
+compares every policy pair using mean, median, best and worst signed terminal
+wealth deltas and wins/ties/losses. It intentionally does not collapse wealth
+and risk into an arbitrary composite rank.
+
+This is a comparability check on evaluator-generated receipts, not proof of
+receipt authenticity or a sandbox. The operator must keep the case list and
+scored files out of the policy's control, freeze the executable/model and
+environment, and run independent replications for nondeterministic models.
+Subprocess and Ollama receipts with different protocols cannot be pooled.
+The results describe this synthetic economy only, not real-world investment
+performance.
