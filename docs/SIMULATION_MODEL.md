@@ -150,6 +150,8 @@ complete report uses nominal, simulated dollars:
 - Starting net worth, insolvency count and margin-call count are also reported
   to aid interpretation. Use the same starting scenario/seed set for comparisons.
 
+A complete report includes `capitalTaxVersion: 1`: short and long realized gains offset opposing losses before taxation, net losses reduce simulated ordinary income by at most $3,000/year, and unused capital losses carry forward by class (short losses consumed first). The simplified deduction is applied annually without separate taxable-income carryover calculations. Legacy closed years remain settled as before; missing carry fields default to zero. Use freshly seeded runs with matching markers.
+
 A complete report includes `derivativeExecutionVersion: 1` for fixed-quantity futures settlement. Older reports lack this marker; compare futures policies only with matching execution versions.
 
 A complete report also includes `marketModelVersion: 3`. Version 2 introduced

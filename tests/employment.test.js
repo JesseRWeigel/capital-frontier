@@ -14,8 +14,8 @@ const gap6 = "employment-gap-6-v1";
 const gap12 = "employment-gap-12-v1";
 
 test("opt-in employment reporting does not change baseline game or runner receipts", () => {
-  // Exact serialized market-model-v3 fixture; the Treasury bill quote and
-  // catalog yield intentionally differ from the older market-version-2 receipt.
+  // Exact serialized market-model-v3/capital-tax-v1 fixture. The initial
+  // ledger now includes zero carry fields and the trial has a tax marker.
   const baseline = { game: E.serialize(E.createGame("bootstrap", 113)),
     observations: [createBenchmarkSession("bootstrap", 113).observe()], trials: [] };
   for (const scenario of ["bootstrap", "leveraged", "technologist"]) {
@@ -25,6 +25,7 @@ test("opt-in employment reporting does not change baseline game or runner receip
       assert.equal(trial.terminal.assetExecutionVersion, 2);
       assert.equal(trial.terminal.marketModelVersion, 3);
       assert.equal(trial.terminal.derivativeExecutionVersion, 1);
+      assert.equal(trial.terminal.capitalTaxVersion, 1);
       baseline.trials.push(trial);
       const matched = runTrial({ scenario, seed: 113, policy, employmentProfile: control });
       assert.equal(matched.employmentProfile, control);
@@ -33,12 +34,12 @@ test("opt-in employment reporting does not change baseline game or runner receip
       delete matched.employmentProfile;
       delete matched.terminal.employmentStress;
       assert.deepEqual(matched, trial);
-      // Non-derivative control campaigns must be byte-identical apart from the new version marker.
+      // Keep the existing non-derivative fixture convention.
       delete trial.terminal.derivativeExecutionVersion;
     }
   }
   assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
-    "7bcf38acd25ab6bc36cc6817155c9c4a93e814c2f84fa521738b5a9df4fda9bb");
+    "0c05edb63c597d849ce3a3bface8baec70381c8fe0f97291126cfed871a826e8");
 });
 
 test("both profiles expose only current monthly gross wage and book exactly that wage through year boundaries", () => {

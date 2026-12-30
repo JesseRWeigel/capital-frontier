@@ -816,3 +816,36 @@ test("fixed futures exposure settles to the same cumulative price change over co
     assert.ok(Math.abs(state.stats.realizedGains - future.notional * sign * ((future.lastPrice - future.entry) / future.entry)) < 1e-8);
   }
 });
+
+test("opposite realized capital gains net before tax and net losses have bounded ordinary deduction", () => {
+  const state = E.createGame("bootstrap", 42);
+  const ledger = { ...state.taxes[state.year], wages: 120000 };
+  const mixed = E.calculateTax({ ...ledger, shortGains: -20000, longGains: 30000 });
+  assert.deepEqual(mixed, E.calculateTax({ ...ledger, longGains: 10000 }));
+  assert.deepEqual(
+    E.calculateTax({ ...ledger, shortGains: 30000, longGains: -20000 }),
+    E.calculateTax({ ...ledger, shortGains: 10000 })
+  );
+  const loss = E.calculateTax({ ...ledger, shortGains: -100000 });
+  assert.equal(loss.federal, E.progressiveTax(120000 - 16100 - 3000, 2026));
+  assert.equal(loss.federal, E.calculateTax({ ...ledger, longGains: -100000 }).federal);
+});
+
+test("unused capital loss persists across year-close and save reload, and future gains consume it", () => {
+  const state = E.createGame("bootstrap", 42);
+  const first = state.taxes[2026];
+  first.shortGains = -10000;
+  first.longGains = -5000;
+  while (state.year === 2026) E.advanceMonth(state);
+  const resumed = JSON.parse(JSON.stringify(state));
+  const second = resumed.taxes[2027];
+  assert.equal(second.shortLossCarry, 7000);
+  assert.equal(second.longLossCarry, 5000);
+  second.longGains = 9000;
+  second.wages = 120000;
+  const baseline = E.calculateTax({ ...second, shortGains: 0, longGains: -3000, shortLossCarry: 0, longLossCarry: 0 });
+  assert.deepEqual(E.calculateTax(second), baseline);
+  while (resumed.year === 2027) E.advanceMonth(resumed);
+  assert.equal(resumed.taxes[2028].shortLossCarry, 0);
+  assert.equal(resumed.taxes[2028].longLossCarry, 0);
+});
