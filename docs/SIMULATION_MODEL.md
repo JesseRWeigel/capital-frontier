@@ -51,7 +51,7 @@ Property combines rent, vacancy, expenses, amortizing debt, depreciation, repair
 
 Eligible public-market collateral supports initial borrowing up to 50% of value. A 30% modeled house-maintenance ratio is used for forced liquidation. If collateral is exhausted, available cash goes toward the remaining margin debt; any unpaid deficiency remains due rather than being forgiven or treated as 100% equity. Real brokers can impose different and changing requirements. Forced sales classify realized gain or loss at the completed settlement month (the same modeled holding period as a voluntary sale after that advance).
 
-Options use a simplified premium, strike, intrinsic value, time value, and six-month expiry. Futures use eight times notional exposure with monthly mark-to-market and maintenance checks. If liquidation exhausts margin and available top-ups, the unpaid deficit remains a negative cash balance.
+Options use a simplified premium, strike, intrinsic value, time value, and six-month expiry. Futures use eight times opening notional exposure, fixing the underlying quantity at entry (notional divided by entry price). Monthly mark-to-market is that quantity times the signed price change, so cumulative gains telescope to the entry-to-current change rather than resetting exposure each month. Maintenance checks and top-ups remain unchanged. Existing saves preserve prior balances and use the corrected rule for future advances. If liquidation exhausts margin and available top-ups, the unpaid deficit remains a negative cash balance.
 
 ## Projects and events
 
@@ -149,6 +149,8 @@ complete report uses nominal, simulated dollars:
   beyond the horizon to pick up lucky outcomes.
 - Starting net worth, insolvency count and margin-call count are also reported
   to aid interpretation. Use the same starting scenario/seed set for comparisons.
+
+A complete report includes `derivativeExecutionVersion: 1` for fixed-quantity futures settlement. Older reports lack this marker; compare futures policies only with matching execution versions.
 
 A complete report also includes `marketModelVersion: 3`. Version 2 introduced
 common-price protection; version 3 removes duplicate Treasury bill carry from

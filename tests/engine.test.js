@@ -323,7 +323,7 @@ test("six-month options and futures settle on the sixth advance after opening", 
   assert.ok(expiration);
   assert.ok(settlement);
   const expectedOption = option.contracts * 100 * Math.max(0, state.prices.vti - option.strike);
-  const expectedFuture = priorMargin + future.notional * (state.prices.energy / priorPrice - 1);
+  const expectedFuture = priorMargin + future.notional * ((state.prices.energy - priorPrice) / future.entry);
   assert.ok(Math.abs(expectedOption - expiration.amount) < 0.01);
   assert.ok(Math.abs(expectedFuture - settlement.amount) < 0.01);
 
@@ -399,7 +399,7 @@ test("future expiry accounts for multiple top-ups, including from a legacy save"
     const priorBalance = future.marginBalance;
     const priorPrice = future.lastPrice;
     E.advanceMonth(state);
-    const pnl = future.notional * (future.lastPrice / priorPrice - 1);
+    const pnl = future.notional * ((future.lastPrice - priorPrice) / future.entry);
     expectedGain += pnl;
     if (future.marginBalance - priorBalance - pnl > 0.01) topUps += 1;
   }
@@ -410,11 +410,12 @@ test("future expiry accounts for multiple top-ups, including from a legacy save"
 });
 
 test("future liquidation counts both earlier top-ups and the last partial deposit", () => {
-  const state = E.createGame("bootstrap", 2);
+  const state = E.createGame("bootstrap", 38);
   assert.equal(E.openFuture(state, "energy", "long", 1000).ok, true);
   const future = state.derivatives[0];
 
   let expectedGain = 0;
+  let previousTopUps = 0;
   for (let month = 0; month < 3; month += 1) {
     const priorPrice = future.lastPrice;
     if (month === 2) {
@@ -423,10 +424,15 @@ test("future liquidation counts both earlier top-ups and the last partial deposi
       state.livingExpenses = 0;
     }
     E.advanceMonth(state);
-    expectedGain += future.notional * (future.lastPrice / priorPrice - 1);
-    if (month === 1) assert.equal(future.marginBalance, 1000);
+    expectedGain += future.notional * ((future.lastPrice - priorPrice) / future.entry);
+    if (month === 1) {
+      assert.equal(future.marginBalance, 1000);
+      previousTopUps = future.marginTopUps;
+      assert.ok(previousTopUps > 0);
+    }
   }
   assert.deepEqual(state.derivatives, []);
+  assert.ok(Math.abs(future.marginTopUps - previousTopUps - 50) < 0.01);
   assert.ok(future.marginBalance > 50 && future.marginBalance < 450);
   assert.ok(state.log.some((entry) => entry.title === "Futures position liquidated"));
   assert.ok(Math.abs(state.stats.realizedGains - expectedGain) < 0.01);
@@ -789,5 +795,24 @@ test("Treasury bill carry is paid once as cash income, not also as price appreci
     // and seeded price shocks, rounded to four places.
     assert.ok(state.prices.tbill === expectedPrice,
       `price ${state.prices.tbill} must not include a second policy-rate yield`);
+  }
+});
+
+test("fixed futures exposure settles to the same cumulative price change over consecutive months", () => {
+  for (const direction of ["long", "short"]) {
+    const state = E.createBenchmarkGame("bootstrap", 42);
+    const initialMargin = 10000;
+    state.cash = 1000000;
+    assert.equal(E.openFuture(state, "btc", direction, initialMargin).ok, true);
+    const future = state.derivatives[0];
+    const sign = direction === "long" ? 1 : -1;
+    for (let month = 1; month <= 6; month++) {
+      E.advanceMonth(state);
+      const expectedGain = future.notional * sign * ((future.lastPrice - future.entry) / future.entry);
+      const actualGain = future.marginBalance - initialMargin - (future.marginTopUps ?? 0);
+      assert.ok(Math.abs(actualGain - expectedGain) < 1e-8, `${direction} month ${month}: actual ${actualGain}, expected ${expectedGain}`);
+    }
+    assert.equal(state.derivatives.length, 0);
+    assert.ok(Math.abs(state.stats.realizedGains - future.notional * sign * ((future.lastPrice - future.entry) / future.entry)) < 1e-8);
   }
 });

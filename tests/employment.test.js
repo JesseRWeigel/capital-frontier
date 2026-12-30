@@ -24,6 +24,7 @@ test("opt-in employment reporting does not change baseline game or runner receip
       // Explicit execution/model markers prevent comparing incompatible receipts.
       assert.equal(trial.terminal.assetExecutionVersion, 2);
       assert.equal(trial.terminal.marketModelVersion, 3);
+      assert.equal(trial.terminal.derivativeExecutionVersion, 1);
       baseline.trials.push(trial);
       const matched = runTrial({ scenario, seed: 113, policy, employmentProfile: control });
       assert.equal(matched.employmentProfile, control);
@@ -32,6 +33,8 @@ test("opt-in employment reporting does not change baseline game or runner receip
       delete matched.employmentProfile;
       delete matched.terminal.employmentStress;
       assert.deepEqual(matched, trial);
+      // Non-derivative control campaigns must be byte-identical apart from the new version marker.
+      delete trial.terminal.derivativeExecutionVersion;
     }
   }
   assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
@@ -79,6 +82,7 @@ test("both profiles expose only current monthly gross wage and book exactly that
       worstMonthEndCash: Math.round(worst * 100) / 100, businessLaunches: []
     });
     assert.equal(result.accountingVersion, 1);
+    assert.equal(result.derivativeExecutionVersion, 1);
     assert.equal(result.marketModelVersion, 3);
   }
 });

@@ -990,7 +990,10 @@
       if (derivative.type === "future") {
         const price = state.prices[derivative.assetId];
         const direction = derivative.direction === "long" ? 1 : -1;
-        const pnl = derivative.notional * direction * (price / derivative.lastPrice - 1);
+        // Opening notional defines a fixed quantity of the underlying. Using the
+        // previous price as divisor silently resets quantity each month and
+        // creates path-dependent gains even if price returns to entry.
+        const pnl = derivative.notional * direction * ((price - derivative.lastPrice) / derivative.entry);
         derivative.marginBalance += pnl;
         derivative.lastPrice = price;
         if (derivative.marginBalance < derivative.initialMargin * 0.45) {
