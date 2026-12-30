@@ -99,7 +99,7 @@
   function initialTaxLedger(year) {
     return {
       year, wages: 0, business: 0, dividends: 0, interest: 0,
-      shortGains: 0, longGains: 0, depreciation: 0, withheld: 0,
+      shortGains: 0, longGains: 0, shortLossCarry: 0, longLossCarry: 0, depreciation: 0, withheld: 0,
       estimatedPaid: 0, liability: null, balance: null, settled: false
     };
   }
@@ -271,18 +271,42 @@
     return 16100 * Math.pow(1.02, Math.max(0, year - START_YEAR));
   }
 
+  // Synthetic single-filer capital loss model: offset opposite gain classes,
+  // then deduct at most $3,000 from ordinary income (short losses first).
+  // Retain unused losses by class for the following tax year.
+  function netCapitalGains(ledger) {
+    let short = ledger.shortGains - (ledger.shortLossCarry ?? 0);
+    let long = ledger.longGains - (ledger.longLossCarry ?? 0);
+    if (short < 0 && long > 0) {
+      const offset = Math.min(-short, long);
+      short += offset; long -= offset;
+    } else if (long < 0 && short > 0) {
+      const offset = Math.min(-long, short);
+      short -= offset; long += offset;
+    }
+    const shortDeduction = Math.min(3000, Math.max(0, -short));
+    const longDeduction = Math.min(3000 - shortDeduction, Math.max(0, -long));
+    return {
+      shortGain: Math.max(0, short), longGain: Math.max(0, long),
+      deduction: shortDeduction + longDeduction,
+      shortCarry: Math.max(0, -short - shortDeduction),
+      longCarry: Math.max(0, -long - longDeduction)
+    };
+  }
+
   function calculateTax(ledger) {
     const inflationFactor = Math.pow(1.02, Math.max(0, ledger.year - START_YEAR));
     const standardDeduction = modeledStandardDeduction(ledger.year);
-    const ordinary = ledger.wages + ledger.business + ledger.dividends + ledger.interest + ledger.shortGains - ledger.depreciation;
+    const realized = netCapitalGains(ledger);
+    const ordinary = ledger.wages + ledger.business + ledger.dividends + ledger.interest + realized.shortGain - realized.deduction - ledger.depreciation;
     const taxableOrdinary = Math.max(0, ordinary - standardDeduction);
     const federal = progressiveTax(taxableOrdinary, ledger.year);
     const longRate = taxableOrdinary > 640600 * inflationFactor ? 0.20 : taxableOrdinary > 50400 * inflationFactor ? 0.15 : 0;
-    const capitalGains = Math.max(0, ledger.longGains) * longRate;
+    const capitalGains = realized.longGain * longRate;
     const payroll = Math.min(ledger.wages, 184500 * inflationFactor) * 0.0765;
     const selfEmployment = Math.max(0, ledger.business) * 0.1413;
-    const state = Math.max(0, ordinary + ledger.longGains) * 0.045;
-    const niit = Math.max(0, ordinary + ledger.longGains - 200000 * inflationFactor) * 0.038;
+    const state = Math.max(0, ordinary + realized.longGain) * 0.045;
+    const niit = Math.max(0, ordinary + realized.longGain - 200000 * inflationFactor) * 0.038;
     return {
       federal: round(federal), capitalGains: round(capitalGains), payroll: round(payroll),
       selfEmployment: round(selfEmployment), state: round(state), niit: round(niit),
@@ -1449,7 +1473,11 @@
     if (state.month > 11) {
       state.month = 0;
       state.year += 1;
-      taxLedger(state, state.year);
+      const closedLedger = taxLedger(state, state.year - 1);
+      const nextLedger = taxLedger(state, state.year);
+      const realized = netCapitalGains(closedLedger);
+      nextLedger.shortLossCarry = realized.shortCarry;
+      nextLedger.longLossCarry = realized.longCarry;
     }
     if (state.monthsElapsed >= GAME_MONTHS) {
       state.finished = true;

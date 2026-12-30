@@ -125,7 +125,7 @@ function runOwnershipGrid(cases = defaults()) {
         meanTerminalNetWorthDifferenceOfDifferences: round(wealthEffects.reduce((sum, x) => sum + x, 0) / wealthEffects.length) });
     }
   }
-  return { version: 1, trialCount: joined.length * treatments.length * policies.length,
+  return { version: 1, capitalTaxVersion: 1, trialCount: joined.length * treatments.length * policies.length,
     treatments, policies: policies.map(p => p.id), cases: joined, summaries, pairedInteractions };
 }
 
