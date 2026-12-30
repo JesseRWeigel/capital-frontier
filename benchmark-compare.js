@@ -3,6 +3,7 @@
 // Evaluator-owned receipt bundles only. This checks comparability, not
 // authenticity; untrusted policies must not write their own scored receipts.
 const fs = require("node:fs");
+const { createHash } = require("node:crypto");
 const E = require("./engine.js");
 
 const VERSION_KEYS = ["accountingVersion", "marketModelVersion", "businessValuationVersion",
@@ -20,7 +21,7 @@ const median = xs => {
   return cashRound((sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2);
 };
 
-function compareReceipts(bundle) {
+function campaignPlan(bundle) {
   assert(bundle?.version === 1 && Array.isArray(bundle.cases) && bundle.cases.length &&
     Array.isArray(bundle.policies) && bundle.policies.length >= 2, "Expected at least one planned case and two policies.");
   const planned = new Map();
@@ -32,10 +33,32 @@ function compareReceipts(bundle) {
     planned.set(key, null);
   }
   const policyIds = new Set();
-  let protocol, evaluation;
-  const rows = bundle.policies.map(p => {
+  for (const p of bundle.policies) {
     assert(p && typeof p.id === "string" && p.id.length && !policyIds.has(p.id), "Policy IDs must be unique.");
     policyIds.add(p.id);
+  }
+  // The commitment is order-independent; sort UTF-16 strings rather than
+  // using locale-sensitive comparison. It covers case selectors and labels,
+  // not receipts, policy binaries, environment, or the time it was created.
+  const digest = createHash("sha256").update(JSON.stringify([
+    "capital-frontier-campaign-v1", [...planned.keys()].sort(), [...policyIds].sort()
+  ])).digest("hex");
+  return { planned, digest };
+}
+
+function campaignSha256(bundle) {
+  return campaignPlan(bundle).digest;
+}
+
+function compareReceipts(bundle, expectedCampaignSha256) {
+  const { planned, digest } = campaignPlan(bundle);
+  if (expectedCampaignSha256 !== undefined) {
+    assert(typeof expectedCampaignSha256 === "string" && /^[a-f0-9]{64}$/.test(expectedCampaignSha256),
+      "Invalid expected campaign fingerprint.");
+    assert(expectedCampaignSha256 === digest, "Campaign fingerprint mismatch.");
+  }
+  let protocol, evaluation;
+  const rows = bundle.policies.map(p => {
     assert(Array.isArray(p.receipts) && p.receipts.length === planned.size, "Missing or extra policy receipts.");
     const receipts = new Map();
     let identity;
@@ -122,17 +145,23 @@ function compareReceipts(bundle) {
         losses: deltas.filter(x => x < 0).length });
     }
   }
-  return { version: 1, caseCount: cases.length, evaluation, policies: rows.map(({ policy, identity: [model, digest] }) => ({ policy, ...(model === null ? {} : { model, digest }) })), cases, comparisons };
+  return { version: 1, campaignSha256: digest, caseCount: cases.length, evaluation, policies: rows.map(({ policy, identity: [model, digest] }) => ({ policy, ...(model === null ? {} : { model, digest }) })), cases, comparisons };
 }
 
 if (require.main === module) {
   try {
-    if (process.argv.length !== 3) throw new Error("Usage: node benchmark-compare.js EVALUATOR_BUNDLE.json");
-    const result = compareReceipts(JSON.parse(fs.readFileSync(process.argv[2], "utf8")));
-    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    const args = process.argv.slice(2);
+    const usage = "Usage: node benchmark-compare.js EVALUATOR_BUNDLE.json [--expect-campaign SHA256] | --campaign-sha256 PLAN.json";
+    if (args.length === 2 && args[0] === "--campaign-sha256") {
+      process.stdout.write(campaignSha256(JSON.parse(fs.readFileSync(args[1], "utf8"))) + "\n");
+    } else {
+      if (!(args.length === 1 || (args.length === 3 && args[1] === "--expect-campaign"))) throw new Error(usage);
+      const result = compareReceipts(JSON.parse(fs.readFileSync(args[0], "utf8")), args[2]);
+      process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    }
   } catch (error) {
     process.stderr.write("Comparison refused: " + error.message + "\n");
     process.exitCode = 1;
   }
 }
-module.exports = { compareReceipts };
+module.exports = { compareReceipts, campaignSha256 };
