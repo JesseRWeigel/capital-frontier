@@ -82,13 +82,67 @@ function actionSchema(actionBudget) {
           args: { type: "array", maxItems: 3, items: { anyOf: [{ type: "string", maxLength: 128 }, { type: "number" }] } } } } } } };
 }
 
+// v4 only changes the policy-facing projection. Full observations and exact
+// FIFO realization, tax accounting and scores remain in the trusted evaluator.
+const LOT_AGE_FIELDS = ["units", "costBasis"];
+const SETTLED_TOTAL_FIELDS = ["wages", "business", "dividends", "interest", "shortGains",
+  "longGains", "depreciation", "withheld", "estimatedPaid", "liability", "balance"];
+
+function summarizeLots(portfolio, month) {
+  if (!isRecord(portfolio)) fail("invalid-adapter-input");
+  return Object.fromEntries(Object.entries(portfolio).map(([id, holding]) => {
+    if (!isRecord(holding) || !Array.isArray(holding.lots) || !holding.lots.length ||
+        LOT_AGE_FIELDS.some(key => !Number.isFinite(holding[key]))) fail("invalid-adapter-input");
+    const { lots, ...aggregate } = holding;
+    const lotSummary = {
+      shortTerm: { count: 0, units: 0, costBasis: 0 },
+      longTerm: { count: 0, units: 0, costBasis: 0 }
+    };
+    for (const lot of lots) {
+      if (!isRecord(lot) || !Number.isInteger(lot.boughtAt) || lot.boughtAt < 0 || lot.boughtAt > month ||
+          LOT_AGE_FIELDS.some(key => !Number.isFinite(lot[key]) || lot[key] < 0)) fail("invalid-adapter-input");
+      const bucket = month - lot.boughtAt >= 12 ? lotSummary.longTerm : lotSummary.shortTerm;
+      bucket.count++;
+      for (const key of LOT_AGE_FIELDS) {
+        if (!Number.isFinite(bucket[key] + lot[key])) fail("invalid-adapter-input");
+        bucket[key] += lot[key];
+      }
+    }
+    return [id, { ...aggregate, lotSummary }];
+  }));
+}
+
+function summarizeSettledTaxes(taxes) {
+  if (!isRecord(taxes)) fail("invalid-adapter-input");
+  const entries = Object.entries(taxes);
+  if (entries.some(([year, ledger]) => !isRecord(ledger) || String(ledger.year) !== year ||
+      !Number.isSafeInteger(ledger.year) || typeof ledger.settled !== "boolean")) fail("invalid-adapter-input");
+  const settled = entries.filter(([, ledger]) => ledger.settled).sort(([, a], [, b]) => a.year - b.year);
+  // Retain the latest settled return alongside all current and unsettled
+  // ledgers; older returns cannot be acted on separately.
+  const older = settled.slice(0, -1);
+  const omitted = new Set(older.map(([year]) => year));
+  const totals = Object.fromEntries(SETTLED_TOTAL_FIELDS.map(key => [key, 0]));
+  for (const [, ledger] of older) for (const key of SETTLED_TOTAL_FIELDS) {
+    if (!Number.isFinite(ledger[key]) || !Number.isFinite(totals[key] + ledger[key])) fail("invalid-adapter-input");
+    totals[key] += ledger[key];
+  }
+  return {
+    taxes: Object.fromEntries(entries.filter(([year]) => !omitted.has(year))),
+    olderSettledTaxes: { count: older.length, firstYear: older[0]?.[1].year ?? null,
+      lastYear: older.at(-1)?.[1].year ?? null, totals }
+  };
+}
+
 function makePrompt(input) {
   if (!isRecord(input) || Object.keys(input).length !== 3 || input.version !== 1 ||
       !Number.isInteger(input.actionBudget) || input.actionBudget < 1 || input.actionBudget > 50 ||
       !isRecord(input.observation) || !Number.isInteger(input.observation.monthsElapsed) ||
       input.observation.monthsElapsed < 0 || input.observation.finished !== false) fail("invalid-adapter-input");
   // Explicit, versioned reduction of long histories. Never silently clip JSON.
-  const obs = { ...input.observation };
+  const obs = { ...input.observation,
+    portfolio: summarizeLots(input.observation.portfolio, input.observation.monthsElapsed),
+    ...summarizeSettledTaxes(input.observation.taxes) };
   for (const key of ["priceHistory", "cashHistory", "netWorthHistory"]) {
     if (key === "priceHistory" && isRecord(obs[key])) obs[key] = Object.fromEntries(
       Object.entries(obs[key]).map(([id, list]) => [id, Array.isArray(list) ? list.slice(-12) : list]));
@@ -127,7 +181,7 @@ async function decide(input, model, digest) {
   if (!isRecord(details) || remote(details) || details.details?.format !== "gguf" ||
       !Array.isArray(details.capabilities) || !details.capabilities.includes("completion")) fail("local-model-not-confirmed");
   const format = actionSchema(input.actionBudget);
-  const instructions = "You are a policy in a fictional financial simulation, not a financial adviser. Maximize terminal simulated net worth while managing insolvency risk. Respond only with the JSON action batch, with no score or prose. Use exact input IDs. Submit up to actionBudget actions or an empty list; the evaluator advances time. Available action signatures: buyAsset(id,money), sellAsset(id,money or all), buyBusiness(typeId), upgradeBusiness(id), sellBusiness(id), setReinvestment(id,rate 0-0.5), buyProperty(typeId), sellProperty(id), takeLoan(money), repayLoan(id,money), borrowMargin(money), repayMargin(money), openOption(assetId,call or put,money), openFuture(assetId,long or short,money), closeDerivative(id), takeDeal(id), resolveEventChoice(id), dismissEvent(), dismissOutcome(), fileBankruptcy(). All outputs are proposals, not execution receipts. Schema: " + JSON.stringify(format);
+  const instructions = "You are a policy in a fictional financial simulation, not a financial adviser. Maximize terminal simulated net worth while managing insolvency risk. Respond only with the JSON action batch, with no score or prose. Use exact input IDs. Portfolio lotSummary gives short- and long-term aggregate lot counts, units and cost basis; exact partial-sale FIFO gains are evaluated privately. Older settled taxes are summarized separately, while current, unsettled and latest settled returns are retained. Submit up to actionBudget actions or an empty list; the evaluator advances time. Available action signatures: buyAsset(id,money), sellAsset(id,money or all), buyBusiness(typeId), upgradeBusiness(id), sellBusiness(id), setReinvestment(id,rate 0-0.5), buyProperty(typeId), sellProperty(id), takeLoan(money), repayLoan(id,money), borrowMargin(money), repayMargin(money), openOption(assetId,call or put,money), openFuture(assetId,long or short,money), closeDerivative(id), takeDeal(id), resolveEventChoice(id), dismissEvent(), dismissOutcome(), fileBankruptcy(). All outputs are proposals, not execution receipts. Schema: " + JSON.stringify(format);
   const response = await request("/api/chat", { model, stream: false, format,
     messages: [{ role: "system", content: instructions }, { role: "user", content: prompt }],
     options: { temperature: 0, num_ctx: NUM_CTX, num_predict: NUM_PREDICT },
@@ -184,7 +238,7 @@ function runOllamaTrial({ scenario, seed, model, digest, employmentProfile, busi
       for (const key of REPORTED_COUNTS) totals[key] += receipt[key];
       receipts++;
     } });
-  return { ...result, adapter: { protocol: "ollama-local-v3", model, digest, guardFailure,
+  return { ...result, adapter: { protocol: "ollama-local-v4", model, digest, guardFailure,
     numPredict: NUM_PREDICT, numCtx: NUM_CTX, requestMs: REQUEST_MS, receipts,
     reportedAcceptedGenerationMetrics: totals } };
 }

@@ -21,9 +21,22 @@ async function withServer(mode, cb) {
     return await cb();
   } finally { child.kill(); await closed; }
 }
-function decide(modelName = model, modelDigest = digest) {
-  return spawnSync(process.execPath, [adapter, "decide", modelName, modelDigest], { input, encoding: "utf8", timeout: 5000 });
+function decide(modelName = model, modelDigest = digest, decisionInput = input) {
+  return spawnSync(process.execPath, [adapter, "decide", modelName, modelDigest], { input: decisionInput, encoding: "utf8", timeout: 5000 });
 }
+
+test("late diversified monthly purchases pass the real adapter prompt guard without losing active positions", async () => {
+  const late = require("./fixtures/late-portfolio.cjs").lateObservation();
+  assert.equal(late.portfolio.vti.lots.length, 239);
+  assert.ok(Object.values(late.portfolio).every(h => h.lots.length > 200));
+  assert.ok(Object.values(late.taxes).filter(ledger => ledger.settled).length > 15);
+  await withServer("late-projection", () => {
+    const result = decide(model, digest, JSON.stringify({ version: 1, actionBudget: 4, observation: late }));
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { version: 1, actions: [] });
+  });
+});
+
 test("actual localhost HTTP decision CLI emits strict action batch and provider receipt", async () => {
   await withServer("ok", () => {
     const result = decide();
@@ -85,7 +98,7 @@ test("trial CLI counts a completed malformed reply, then invalidates an over-bud
     const report = JSON.parse(result.stdout);
     assert.equal(report.status, "invalid");
     assert.equal(report.monthsCompleted, 2);
-    assert.equal(report.adapter.protocol, "ollama-local-v3");
+    assert.equal(report.adapter.protocol, "ollama-local-v4");
     assert.equal(report.adapter.guardFailure, "model-action-budget");
     assert.deepEqual(report.policyOutputFaults, { source: "verified-model-reply", months: 1, json: 1, envelope: 0, forfeitedSlots: 4 });
     assert.ok(!result.stdout.includes("not JSON"));
@@ -113,7 +126,7 @@ test("full 240-month model-adapter trial through real mock HTTP preserves bounde
     const result = runOllamaTrial({ scenario: "bootstrap", seed: 42, model, digest, totalMs: 300000 });
     assert.equal(result.status, "complete", JSON.stringify(result));
     assert.equal(result.monthsCompleted, 240);
-    assert.equal(result.adapter.protocol, "ollama-local-v3");
+    assert.equal(result.adapter.protocol, "ollama-local-v4");
     assert.equal(result.adapter.guardFailure, null);
     assert.equal(result.adapter.receipts, 240);
     assert.equal(result.adapter.reportedAcceptedGenerationMetrics.eval_count, 17 * 240);
@@ -179,4 +192,38 @@ test("Ollama trial CLI pins nondefault action and elapsed budgets through the HT
     assert.equal(report.compute.policyInvocations, 1);
     assert.equal(report.monthsCompleted, 0);
   });
+});
+
+test("full diversified-cost policy remains evaluable for 240 months with unchanged scoring and market path", async () => {
+  await withServer("dca", () => {
+    const result = runOllamaTrial({ scenario: "bootstrap", seed: 42, model, digest, totalMs: 300000 });
+    assert.equal(result.status, "complete", JSON.stringify(result));
+    assert.equal(result.adapter.protocol, "ollama-local-v4");
+    assert.equal(result.monthsCompleted, 240);
+    assert.equal(result.adapter.receipts, 240);
+    assert.equal(result.adapter.guardFailure, null);
+    const expected = runTrial({ scenario: "bootstrap", seed: 42, policy(context) {
+      for (const id of ["vti", "gold", "quality", "tbill"]) context.request(JSON.stringify({ name: "buyAsset", args: [id, 100] }));
+    } });
+    assert.deepEqual(result.trial, expected);
+    assert.equal(result.trial.actions.successful, 960);
+    assert.equal(result.trial.actions.rejected, 0);
+  });
+});
+
+test("oversized active derivatives still fail closed instead of silently omitting actionable IDs", () => {
+  const session = createBenchmarkSession("bootstrap", 42);
+  for (let month = 0; month < 4; month++) {
+    for (let i = 0; i < 50; i++) {
+      assert.equal(JSON.parse(session.step(JSON.stringify({ name: "openOption", args: ["vti", "call", 250] }))).ok, true);
+    }
+    assert.equal(JSON.parse(session.step(JSON.stringify({ name: "advanceMonth", args: [] }))).ok, true);
+  }
+  const observation = JSON.parse(session.observe());
+  assert.equal(observation.derivatives.length, 200);
+  // Guard runs before any daemon requests. There is no mock or live provider.
+  const result = decide(model, digest, JSON.stringify({ version: 1, actionBudget: 50, observation }));
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.deepEqual(JSON.parse(result.stderr), { version: 1, guard: "prompt-byte-limit" });
 });

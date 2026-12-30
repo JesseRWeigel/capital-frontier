@@ -82,6 +82,9 @@ test("rejects mixed model digests within a labeled policy and unequal adapter se
   const changed = structuredClone(b);
   changed.policies[0].receipts[1].adapter.digest = "c".repeat(64);
   assert.throws(() => compareReceipts(changed), /Model identity changed/);
+  const changedProtocol = structuredClone(b);
+  changedProtocol.policies[1].receipts[0].adapter.protocol = "ollama-local-v4";
+  assert.throws(() => compareReceipts(changedProtocol), /budget mismatch/);
   b.policies[1].receipts[0].adapter.numPredict++;
   assert.throws(() => compareReceipts(b), /budget mismatch/);
 });

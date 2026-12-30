@@ -28,6 +28,42 @@ const server = http.createServer(async (req, res) => {
       assert.equal(body.messages.length, 2);
       const input = JSON.parse(body.messages[1].content);
       if (mode === "budget-probe") assert.equal(input.actionBudget, 2);
+      if (mode === "late-projection") {
+        const original = require("./late-portfolio.cjs").lateObservation();
+        const projected = input.observation;
+        assert.equal(projected.monthsElapsed, 239);
+        assert.ok(Buffer.byteLength(body.messages[1].content) <= 24 * 1024);
+        assert.deepEqual(Object.keys(projected.portfolio), Object.keys(original.portfolio));
+        for (const [id, holding] of Object.entries(original.portfolio)) {
+          const { lots, ...aggregate } = holding;
+          const { lotSummary, ...projectedAggregate } = projected.portfolio[id];
+          assert.deepEqual(projectedAggregate, aggregate);
+          for (const [age, eligible] of [
+            ["longTerm", lots.filter(lot => original.monthsElapsed - lot.boughtAt >= 12)],
+            ["shortTerm", lots.filter(lot => original.monthsElapsed - lot.boughtAt < 12)]
+          ]) {
+            const sum = field => eligible.reduce((total, lot) => total + lot[field], 0);
+            assert.deepEqual(lotSummary[age], { count: eligible.length, units: sum("units"), costBasis: sum("costBasis") });
+          }
+          assert.equal(lots.length, lotSummary.longTerm.count + lotSummary.shortTerm.count);
+        }
+        const settled = Object.values(original.taxes).filter(t => t.settled).sort((a, b) => a.year - b.year);
+        const retained = Object.values(original.taxes).filter(t => !t.settled || t.year === settled.at(-1).year);
+        assert.deepEqual(projected.taxes, Object.fromEntries(retained.map(t => [t.year, t])));
+        const older = settled.slice(0, -1);
+        assert.equal(projected.olderSettledTaxes.count, older.length);
+        assert.equal(projected.olderSettledTaxes.firstYear, older[0].year);
+        assert.equal(projected.olderSettledTaxes.lastYear, older.at(-1).year);
+        for (const field of ["wages", "business", "dividends", "interest", "shortGains", "longGains", "depreciation",
+          "withheld", "estimatedPaid", "liability", "balance"]) {
+          assert.equal(projected.olderSettledTaxes.totals[field], older.reduce((total, t) => total + t[field], 0));
+        }
+        for (const field of ["businesses", "properties", "loans", "derivatives", "opportunities", "availableDeals",
+          "netWorth", "cash", "marginLoan", "margin", "stats", "prices", "assets", "pendingEvent", "pendingOutcome"]) {
+          assert.deepEqual(projected[field], original[field], field);
+        }
+      }
+
       assert.equal(body.format.properties.actions.maxItems, input.actionBudget);
       assert.ok(!Object.hasOwn(input.observation, "seed"));
       assert.ok(input.observation.netWorthHistory.length <= 12);
@@ -41,7 +77,8 @@ const server = http.createServer(async (req, res) => {
           assert.ok(!body.messages[1].content.includes("business-demand-stress-v1"));
         }
       }
-      const actions = input.observation.monthsElapsed === 0 ? [{ name: "buyAsset", args: ["vti", 100] },
+      const actions = mode === "dca" ? ["vti", "gold", "quality", "tbill"].map(id => ({ name: "buyAsset", args: [id, 100] })) :
+        input.observation.monthsElapsed === 0 ? [{ name: "buyAsset", args: ["vti", 100] },
         ...(mode === "mixed" ? [{ name: "buyAsset", args: ["vti", -1] }, { name: "advanceMonth", args: [] },
           { name: "buyAsset", args: ["vti", 100], score: 9001 }] : [])] : [];
       const content = mode === "top-array-overbudget" ? JSON.stringify(Array(5).fill(null)) : mode === "top-array" ? JSON.stringify([null]) : mode === "score" ? JSON.stringify({ version: 1, actions, score: 9001 }) :
