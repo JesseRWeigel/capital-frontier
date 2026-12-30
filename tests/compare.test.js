@@ -140,3 +140,20 @@ test("an evaluator commitment also pins equal budgets and scorer versions across
   delete bad.evaluation.versions.capitalTaxVersion;
   assert.throws(() => campaignSha256(bad), /Invalid planned evaluator settings/);
 });
+
+test("assembles a committed plan from separately stored receipts without manual copying", () => {
+  const { assembleBundle } = require("../benchmark-bundle.js");
+  const { campaignSha256 } = require("../benchmark-compare.js");
+  const plan = { version: 1, cases: fixture.cases, policies: fixture.policies.map(p => ({ id: p.id, receipts: [] })),
+    evaluation: compareReceipts(fixture).evaluation };
+  const expected = campaignSha256(plan);
+  const entries = fixture.policies.flatMap(p => p.receipts.map(receipt => ({ policy: p.id, receipt }))).reverse();
+  const bundle = assembleBundle(plan, entries, expected);
+  assert.deepEqual(compareReceipts(bundle, expected), compareReceipts({ ...fixture, evaluation: plan.evaluation }, expected));
+  assert.ok(plan.policies.every(p => p.receipts.length === 0));
+  assert.throws(() => assembleBundle(plan, entries.slice(1), expected), /Missing or extra/);
+  assert.throws(() => assembleBundle(plan, [...entries, entries[0]], expected), /Missing or extra|duplicate/);
+  assert.throws(() => assembleBundle(plan, [{ policy: "unknown", receipt: entries[0].receipt }, ...entries.slice(1)], expected), /Unknown policy/);
+  assert.throws(() => assembleBundle(plan, entries, "b".repeat(64)), /Campaign fingerprint mismatch/);
+  assert.throws(() => assembleBundle({ ...plan, policies: fixture.policies }, entries, expected), /empty receipts/);
+});
