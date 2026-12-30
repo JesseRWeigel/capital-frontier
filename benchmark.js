@@ -92,7 +92,8 @@ function createBenchmarkSession(scenarioId, seed, employmentProfile, businessPro
       taxes, pendingEvent, pendingOutcome, recentLog: log.slice(0, 20), stats,
       netWorthHistory, cashHistory, availableDeals: E.availableDeals(state),
       margin: E.marginStatus(state), signals: E.opportunitySignals(state),
-      assets: Data.ASSETS.filter(asset => state.year >= (asset.unlockYear || E.START_YEAR)),
+      assets: Data.ASSETS.filter(asset => state.year >= (asset.unlockYear || E.START_YEAR))
+        .map(asset => ({ ...asset, yield: E.assetIncomeYield(state, asset.id) })),
       businessTypes: Data.BUSINESSES.filter(spec => state.year >= spec.unlockYear),
       propertyTypes: Data.PROPERTIES.filter(spec => state.year >= (spec.unlockYear || E.START_YEAR)),
       netWorth: E.netWorth(state), gameScore: E.score(state)
@@ -155,7 +156,7 @@ function createBenchmarkSession(scenarioId, seed, employmentProfile, businessPro
     return JSON.stringify({
       status: "complete",
       accountingVersion: 1,
-      marketModelVersion: 2,
+      marketModelVersion: 3,
       businessValuationVersion: 1,
       assetExecutionVersion: 2,
       scenario: state.scenario,

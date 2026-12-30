@@ -4,6 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const E = require("../engine.js");
 const Data = require("../data.js");
+const { createBenchmarkSession } = require("../benchmark.js");
 
 test("ordinary campaign keeps the historical random trajectory", () => {
   const state = E.createGame("bootstrap", 42);
@@ -148,5 +149,15 @@ test("choosing protection cannot alter the benchmark world price history", () =>
     E.advanceMonth(protectedState);
     E.advanceMonth(control);
     assert.deepEqual(protectedState.priceHistory, control.priceHistory);
+  }
+});
+
+test("benchmark catalog quotes current bill income yield, including the rate floor", () => {
+  const session = createBenchmarkSession("bootstrap", 42);
+  for (let month = 0; month < 24; month++) {
+    const observation = JSON.parse(session.observe());
+    const bill = observation.assets.find(asset => asset.id === "tbill");
+    assert.equal(bill.yield, Math.max(0.002, (observation.metrics.fedRate - 0.2) / 100));
+    assert.equal(JSON.parse(session.step(JSON.stringify({name: "advanceMonth", args: []}))).ok, true);
   }
 });
