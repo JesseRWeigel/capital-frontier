@@ -1,0 +1,95 @@
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { compareReceipts } = require("../benchmark-compare.js");
+const { runTrial, cashOnly, monthlyBroadMarket } = require("../benchmark-runner.js");
+
+const cases = [{ scenario: "bootstrap", seed: 307 },
+  { scenario: "leveraged", seed: 809, employmentProfile: "employment-gap-6-v1" }];
+// Build deterministic completed trial fixtures with the real scorer. The
+// separate CLI integration uses actual subprocess receipts.
+const envelope = trial => ({
+  version: 2, status: "complete", scenario: trial.scenario, seed: trial.seed,
+  employmentProfile: trial.employmentProfile, businessProfile: trial.businessProfile,
+  actionBudget: trial.actionBudget, monthsCompleted: 240,
+  compute: { perMonthMs: 5000, totalMs: 120000, maxInputBytes: 1048576,
+    maxOutputBytesPerStream: 262144, policyInvocations: 240 },
+  transcriptSha256: "a".repeat(64), policyOutputFaults: { source: "process-output", months: 0 },
+  totalConsumedSlots: trial.actions.consumed, trial
+});
+const fixture = {
+  version: 1, cases, policies: [
+    { id: "cash", receipts: cases.map(c => envelope(runTrial({ ...c, policy: cashOnly }))) },
+    { id: "market", receipts: cases.map(c => envelope(runTrial({ ...c, policy: monthlyBroadMarket }))).reverse() }
+  ]
+};
+
+test("pairs by case instead of receipt order and retains risks and signed deltas", () => {
+  const result = compareReceipts(fixture);
+  assert.equal(result.caseCount, 2);
+  assert.deepEqual(result, compareReceipts(fixture));
+  for (const c of result.cases) {
+    assert.equal(c.outcomes.length, 2);
+    assert.equal(c.outcomes[0].consumedSlots, 0);
+    assert.ok(c.outcomes[1].consumedSlots > 0);
+  }
+  const deltas = result.cases.map(c => c.outcomes[1].terminalNetWorth - c.outcomes[0].terminalNetWorth);
+  const p = result.comparisons[0];
+  assert.equal(p.wins + p.ties + p.losses, 2);
+  assert.equal(p.worstChallengerDelta, Math.round(Math.min(...deltas) * 100) / 100);
+  assert.equal(p.meanChallengerDelta, Math.round((deltas[0] + deltas[1]) * 50) / 100);
+});
+
+test("refuses missing, incomplete, duplicate and unplanned runs", () => {
+  const mutations = [
+    [b => b.policies[0].receipts.pop(), /Missing or extra/],
+    [b => b.policies[0].receipts[0].status = "invalid", /Incomplete/],
+    [b => b.policies[0].receipts[0].monthsCompleted = 239, /Incomplete/],
+    [b => b.policies[0].receipts[1] = b.policies[0].receipts[0], /duplicate policy receipt/],
+    [b => b.policies[0].receipts[0].seed = 99, /Unplanned/],
+    [b => b.policies[0].receipts[0].trial.seed = 99, /disagree/],
+    [b => b.cases[1] = b.cases[0], /Duplicate planned/]
+  ];
+  for (const [mutate, message] of mutations) {
+    const b = structuredClone(fixture); mutate(b); assert.throws(() => compareReceipts(b), message);
+  }
+});
+
+test("refuses market-path, opening wealth, versions, budget and corrupt score mismatches", () => {
+  const mutations = [
+    [r => r.trial.marketPathSha256 = "0".repeat(64), /market path/],
+    [r => r.trial.terminal.initialNetWorth += 1, /opening wealth/],
+    [r => r.trial.terminal.capitalTaxVersion++, /budget mismatch/],
+    [r => r.compute.perMonthMs++, /budget mismatch/],
+    [r => { r.actionBudget++; r.trial.actionBudget++; }, /budget mismatch/],
+    [r => r.policyOutputFaults.source = "verified-model-reply", /source and adapter disagree/],
+    [r => r.trial.terminal.terminalNetWorth = Infinity, /Invalid score/],
+    [r => r.trial.terminal.terminalCash = null, /Invalid score/]
+  ];
+  for (const [mutate, message] of mutations) {
+    const b = structuredClone(fixture); mutate(b.policies[1].receipts[0]); assert.throws(() => compareReceipts(b), message);
+  }
+});
+
+test("rejects mixed model digests within a labeled policy and unequal adapter settings", () => {
+  const b = structuredClone(fixture);
+  for (const p of b.policies) for (const r of p.receipts) {
+    r.policyOutputFaults.source = "verified-model-reply";
+    r.adapter = { protocol: "ollama-local-v3", model: p.id, digest: (p.id === "cash" ? "a" : "b").repeat(64),
+      guardFailure: null, numCtx: 8192, numPredict: 512, requestMs: 45000, receipts: 240 };
+  }
+  assert.equal(compareReceipts(b).caseCount, 2);
+  const changed = structuredClone(b);
+  changed.policies[0].receipts[1].adapter.digest = "c".repeat(64);
+  assert.throws(() => compareReceipts(changed), /Model identity changed/);
+  b.policies[1].receipts[0].adapter.numPredict++;
+  assert.throws(() => compareReceipts(b), /budget mismatch/);
+});
+
+test("rejects unreconciled output fault slots", () => {
+  const b = structuredClone(fixture);
+  b.policies[0].receipts[0].policyOutputFaults.months = 1;
+  assert.throws(() => compareReceipts(b), /Invalid score/);
+  b.policies[0].receipts[0].totalConsumedSlots = 4;
+  assert.equal(compareReceipts(b).cases[0].outcomes[0].outputFaultMonths, 1);
+});
