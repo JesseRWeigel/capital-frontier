@@ -15,7 +15,8 @@ function validatePlan(plan, expected) {
 
 function assembleBundle(plan, entries, expected) {
   validatePlan(plan, expected);
-  const policies = plan.policies.map(p => ({ id: p.id, receipts: [] }));
+  const policies = plan.policies.map(p => ({ id: p.id,
+    ...(Object.hasOwn(p, "modelIdentity") ? { modelIdentity: { ...p.modelIdentity } } : {}), receipts: [] }));
   const byId = new Map(policies.map(p => [p.id, p]));
   for (const { policy, receipt } of entries) {
     const target = byId.get(policy);

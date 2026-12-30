@@ -49,19 +49,31 @@ function campaignPlan(bundle) {
     planned.set(key, null);
   }
   const policyIds = new Set();
+  const modelIdentities = new Map();
   for (const p of bundle.policies) {
     assert(p && typeof p.id === "string" && p.id.length && !policyIds.has(p.id), "Policy IDs must be unique.");
     policyIds.add(p.id);
+    if (Object.hasOwn(p, "modelIdentity")) {
+      const m = p.modelIdentity;
+      assert(typeof m?.model === "string" && m.model.trim().length > 0 &&
+        typeof m.digest === "string" && /^[a-f0-9]{64}$/.test(m.digest), "Invalid planned model identity.");
+      modelIdentities.set(p.id, [m.model, m.digest]);
+    }
   }
   // The commitment is order-independent; sort UTF-16 strings rather than
   // using locale-sensitive comparison. Optional preselected evaluator settings
   // extend the commitment without changing existing case-only fingerprints.
   const expectedEvaluation = bundle.evaluation === undefined ? undefined : evaluationKey(bundle.evaluation);
+  if (modelIdentities.size) {
+    assert(modelIdentities.size === policyIds.size, "Planned model identities must cover every policy.");
+    assert(bundle.evaluation?.outputSource === "verified-model-reply", "Planned model identities require verified-model-reply evaluator settings.");
+  }
   const digest = createHash("sha256").update(JSON.stringify([
-    expectedEvaluation === undefined ? "capital-frontier-campaign-v1" : "capital-frontier-campaign-v2",
-    [...planned.keys()].sort(), [...policyIds].sort(), ...(expectedEvaluation === undefined ? [] : [expectedEvaluation])
+    modelIdentities.size ? "capital-frontier-campaign-v3" : expectedEvaluation === undefined ? "capital-frontier-campaign-v1" : "capital-frontier-campaign-v2",
+    [...planned.keys()].sort(), [...policyIds].sort(), ...(expectedEvaluation === undefined ? [] : [expectedEvaluation]),
+    ...(modelIdentities.size ? [[...policyIds].sort().map(id => [id, ...modelIdentities.get(id)])] : [])
   ])).digest("hex");
-  return { planned, digest, expectedEvaluation };
+  return { planned, digest, expectedEvaluation, modelIdentities };
 }
 
 function campaignSha256(bundle) {
@@ -69,7 +81,7 @@ function campaignSha256(bundle) {
 }
 
 function compareReceipts(bundle, expectedCampaignSha256) {
-  const { planned, digest, expectedEvaluation } = campaignPlan(bundle);
+  const { planned, digest, expectedEvaluation, modelIdentities } = campaignPlan(bundle);
   if (expectedCampaignSha256 !== undefined) {
     assert(typeof expectedCampaignSha256 === "string" && /^[a-f0-9]{64}$/.test(expectedCampaignSha256),
       "Invalid expected campaign fingerprint.");
@@ -105,6 +117,8 @@ function compareReceipts(bundle, expectedCampaignSha256) {
           "Incomplete or invalid adapter identity.");
       }
       const currentIdentity = JSON.stringify([receipt.adapter?.model ?? null, receipt.adapter?.digest ?? null]);
+      if (modelIdentities.has(p.id))
+        assert(currentIdentity === JSON.stringify(modelIdentities.get(p.id)), "Planned model identity mismatch.");
       identity ??= currentIdentity;
       assert(identity === currentIdentity, "Model identity changed within a policy.");
       const settings = JSON.stringify([t.actionBudget, ...VERSION_KEYS.map(k => t.terminal[k]),
