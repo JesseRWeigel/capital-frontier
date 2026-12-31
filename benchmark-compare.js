@@ -150,9 +150,13 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         integer(t.actions?.rejected) && integer(receipt.policyOutputFaults?.months) &&
         integer(receipt.totalConsumedSlots) && receipt.totalConsumedSlots <= t.actionBudget * E.GAME_MONTHS &&
         integer(t.actions.consumed) && integer(t.actions.successful) &&
+        t.actions.attempted === t.actions.consumed && t.actions.overBudget === 0 &&
+        integer(receipt.policyOutputFaults.json) && integer(receipt.policyOutputFaults.envelope) &&
+        receipt.policyOutputFaults.json + receipt.policyOutputFaults.envelope === receipt.policyOutputFaults.months &&
+        receipt.policyOutputFaults.forfeitedSlots === receipt.policyOutputFaults.months * t.actionBudget &&
         t.actions.successful + t.actions.rejected === t.actions.consumed &&
         receipt.policyOutputFaults.months <= E.GAME_MONTHS &&
-        receipt.totalConsumedSlots === t.actions.consumed + receipt.policyOutputFaults.months * t.actionBudget &&
+        receipt.totalConsumedSlots === t.actions.consumed + receipt.policyOutputFaults.forfeitedSlots &&
         t.risk.monthEndRawNetWorthDrawdownDollars >= 0,
         "Invalid score or risk metrics.");
       const control = [t.marketPathSha256, t.terminal.initialNetWorth];
