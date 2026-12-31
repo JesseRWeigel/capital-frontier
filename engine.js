@@ -893,6 +893,8 @@
       if (random(state) < spec.capexRisk / 12) {
         const capex = owned.value * (0.008 + random(state) * 0.018);
         state.cash -= capex;
+        owned.lastCashFlow -= capex;
+        state.stats.rentProfit -= capex;
         log(state, "warning", `${spec.name}: capital repair`, "Ownership cash flow is not the same as rent collected.", -capex);
       }
     });
