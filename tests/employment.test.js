@@ -14,7 +14,7 @@ const gap6 = "employment-gap-6-v1";
 const gap12 = "employment-gap-12-v1";
 
 test("opt-in employment reporting does not change baseline game or runner receipts", () => {
-  // Exact serialized market-model-v3/capital-tax-v2/accounting-v3 fixture. The initial
+  // Exact serialized market-model-v3/capital-tax-v3/accounting-v3 fixture. The initial
   // ledger now includes zero carry fields and the trial has a tax marker.
   const baseline = { game: E.serialize(E.createGame("bootstrap", 113)),
     observations: [createBenchmarkSession("bootstrap", 113).observe()], trials: [] };
@@ -26,7 +26,7 @@ test("opt-in employment reporting does not change baseline game or runner receip
       assert.equal(trial.terminal.assetExecutionVersion, 2);
       assert.equal(trial.terminal.marketModelVersion, 3);
       assert.equal(trial.terminal.derivativeExecutionVersion, 1);
-      assert.equal(trial.terminal.capitalTaxVersion, 2);
+      assert.equal(trial.terminal.capitalTaxVersion, 3);
       baseline.trials.push(trial);
       const matched = runTrial({ scenario, seed: 113, policy, employmentProfile: control });
       assert.equal(matched.employmentProfile, control);
@@ -48,11 +48,8 @@ test("opt-in employment reporting does not change baseline game or runner receip
     }
   }
   assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
-    "03b94bd1e2972ae33f21483160434b9857e87251deaae1e13e2c39e02909d87b");
-  // Policies without businesses or properties retain their old receipts except the explicit accounting marker.
-  for (const trial of baseline.trials) trial.terminal.accountingVersion = 2;
-  assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
-    "51ebfaf227f4c95339b37e15a243e04d5b928c0a41d95f67b4d38eeb96f3ed72");
+    "1769392c4f939f857af65d15cf3d0012c52aec93cddded22b45e78fc02e29859");
+
 });
 
 test("both profiles expose only current monthly gross wage and book exactly that wage through year boundaries", () => {

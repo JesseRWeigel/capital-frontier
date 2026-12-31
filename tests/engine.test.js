@@ -889,3 +889,13 @@ test("property repair cash outlay is included in reported monthly and lifetime r
   assert.equal(serialized.properties[0].lastCashFlow, owned.lastCashFlow);
   assert.equal(serialized.stats.rentProfit, state.stats.rentProfit);
 });
+
+test("modeled investment surtax cannot tax wages or operating income alone", () => {
+  const ledger = { year: 2026, wages: 350000, business: 100000, dividends: 0, interest: 0,
+    shortGains: 0, longGains: 0, depreciation: 0 };
+  assert.equal(E.calculateTax(ledger).niit, 0);
+  assert.equal(E.calculateTax({...ledger, dividends: 1000, interest: 500}).niit, 57);
+  assert.equal(E.calculateTax({...ledger, dividends: 1000, shortGains: -3000}).niit, 0);
+  assert.equal(E.calculateTax({...ledger, wages: 195000, business: 0, longGains: 10000}).niit, 190);
+  assert.equal(E.calculateTax({...ledger, wages: 0, business: 0, longGains: 200000}).niit, 0);
+});
