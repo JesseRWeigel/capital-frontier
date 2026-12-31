@@ -156,7 +156,7 @@ A complete report includes `capitalTaxVersion: 3`: short and long realized gains
 
 A complete report includes `derivativeExecutionVersion: 1` for fixed-quantity futures settlement. Older reports lack this marker; compare futures policies only with matching execution versions.
 
-A complete report also includes `marketModelVersion: 3`. Version 2 introduced
+A complete report also includes `marketModelVersion: 4`. Version 4 clears temporary event trend residuals after their final active month, rather than freezing them indefinitely. Existing saves with expired residuals clear them on their next advance. Overlapping events retain the existing shared timer and decay rule. Version 2 introduced
 common-price protection; version 3 removes duplicate Treasury bill carry from
 price appreciation while retaining cash income and the same seeded market shocks.
 Existing saves retain past prices and balances, but new monthly advances use

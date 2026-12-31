@@ -948,6 +948,13 @@
     });
   }
 
+  function clearExpiredModifiers(state) {
+    if (state.modifiers.months > 0) return;
+    ["aiTrend", "spaceTrend", "energyTrend", "cryptoTrend", "property", "wageGrowth"].forEach((key) => {
+      state.modifiers[key] = 0;
+    });
+  }
+
   function updateMacro(state) {
     state.metrics.priorFedRate = state.metrics.fedRate;
     const demand = state.metrics.creditImpulse * 0.15;
@@ -1461,6 +1468,8 @@
     state.pendingEvent = null;
     state.pendingOutcome = null;
     if (state.benchmarkMarketSeed === undefined) state.queuedOutcomes = [];
+    // Legacy saves may retain stale trends after the timer ran out.
+    clearExpiredModifiers(state);
     processIncome(state);
     processBusinesses(state);
     processProperties(state);
@@ -1473,6 +1482,9 @@
     enforceMargin(state);
     settlePriorTaxes(state);
     payEstimatedTaxes(state);
+    // The final active month already consumed its decayed trends; do not
+    // carry stale residuals into new events or subsequent advances.
+    clearExpiredModifiers(state);
     triggerEvents(state);
 
     if (state.month === 11) closeTaxYear(state, state.year);

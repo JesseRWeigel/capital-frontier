@@ -55,6 +55,7 @@ test("CLI matched grid distinguishes the leveraged SaaS blocked launch from an a
   const result = JSON.parse(output.stdout);
   assert.equal(result.version, 1);
   assert.equal(result.accountingVersion, 3);
+  assert.equal(result.marketModelVersion, 4);
   assert.equal(result.capitalTaxVersion, 3);
   assert.equal(result.trialCount, 28);
   assert.equal(result.cases.length, 1);
@@ -84,8 +85,8 @@ test("CLI matched grid distinguishes the leveraged SaaS blocked launch from an a
   const diff = jointDetailing.terminalNetWorth - match("gap12", "detailing").terminalNetWorth
     - match("demand", "detailing").terminalNetWorth + match("ordinary", "detailing").terminalNetWorth;
   assert.equal(interaction.meanTerminalNetWorthDifferenceOfDifferences, Math.round((diff + Number.EPSILON) * 100) / 100);
-  // Exact capital-tax-v1 interaction outcome, including realized loss offsets.
-  assert.equal(interaction.meanTerminalNetWorthDifferenceOfDifferences, -444162.35);
+  // Exact market-model-v4 interaction outcome, including realized loss offsets.
+  assert.equal(interaction.meanTerminalNetWorthDifferenceOfDifferences, -443680.14);
   assert.equal(new Set(rows.map(r => r.marketPathSha256)).size, 1);
   assert.deepEqual(match("control", "saas").ownership, match("ordinary", "saas").ownership);
   for (const [plain, shocked] of [["ordinary", "demand"], ["gap6", "gap6-demand"], ["gap12", "gap12-demand"]]) {
@@ -115,7 +116,7 @@ test("bankruptcy surrender counts separately from voluntary sales and forced win
   assert.equal(result.ownership.bankruptcyExits, 1);
   assert.equal(result.ownership.bankruptcies, 1);
   assert.equal(result.terminal.bankruptcies, 1);
-  // The capital-tax-v1 carryforward changes the cash recovery timeline.
-  assert.equal(result.ownership.negativeMonthEndCashMonths, 111);
-  assert.equal(result.ownership.longestNegativeCashSpellMonths, 110);
+  // Market-model-v4 and capital-loss carryforward determine the cash recovery timeline.
+  assert.equal(result.ownership.negativeMonthEndCashMonths, 106);
+  assert.equal(result.ownership.longestNegativeCashSpellMonths, 105);
 });
