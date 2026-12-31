@@ -804,8 +804,18 @@
         const variableCosts = fixedCosts * utilization;
         operatingProfit = fullRevenue * utilization - fixedCosts - variableCosts;
         owned.utilization = utilization;
-        owned.lossStreak = operatingProfit < 0 ? (owned.lossStreak || 0) + 1 : 0;
       }
+      // An operating setback is an expense in the same month, not an
+      // off-ledger cash withdrawal. Reserve it before distributing or
+      // reinvesting profits and include it in the stress loss accounting.
+      if (owned.eventBoost?.months > 0) owned.eventBoost.months -= 1;
+      if (random(state) < spec.risk * 0.012) {
+        const setback = Math.max(spec.cost * 0.025, revenue * 0.55);
+        operatingProfit -= setback;
+        owned.health = clamp(owned.health - 0.12, 0.45, 1.2);
+        log(state, "warning", `${spec.name}: operating setback`, "A customer loss, repair, or compliance cost hit cash flow.", -setback);
+      }
+      if (stressed) owned.lossStreak = operatingProfit < 0 ? (owned.lossStreak || 0) + 1 : 0;
       if (diagnostics && operatingProfit < 0) {
         diagnostics.operatingLossMonths++;
         diagnostics.totalOperatingLoss += -operatingProfit;
@@ -819,14 +829,6 @@
       ledger.business += operatingProfit - reinvestment;
       state.stats.businessProfit += distribution;
 
-      if (owned.eventBoost?.months > 0) owned.eventBoost.months -= 1;
-
-      if (random(state) < spec.risk * 0.012) {
-        const setback = Math.max(spec.cost * 0.025, revenue * 0.55);
-        state.cash -= setback;
-        owned.health = clamp(owned.health - 0.12, 0.45, 1.2);
-        log(state, "warning", `${spec.name}: operating setback`, "A customer loss, repair, or compliance cost hit cash flow.", -setback);
-      }
       // The operating month completes before the calendar counter increments.
       owned.markedValue = appraiseBusiness(spec, owned, elapsedSince(owned.boughtAt, state) + 1);
       if (stressed) {

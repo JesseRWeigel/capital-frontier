@@ -103,3 +103,31 @@ test("invalid profile rejected and external CLI transports both profiles, not th
   assert.equal(result.businessProfile,demand);
   assert.deepEqual(result.trial,runTrial({scenario:"bootstrap",seed:113,policy:cashOnly,businessProfile:demand,employmentProfile:"employment-control-v1"}));
 });
+
+test("operating setbacks reduce actual taxable distributions, reinvestment and loss diagnostics", () => {
+  for (const profile of [undefined, demand]) {
+    const s = E.createBenchmarkGame("bootstrap", 250, undefined, profile);
+    assert.equal(E.buyBusiness(s, "detailing").ok, true);
+    const owned = s.businesses[0];
+    const beforeBasis = owned.basis;
+    const beforeCash = s.cash;
+    const baseline = E.createBenchmarkGame("bootstrap", 250, undefined, profile);
+    // Benchmark separates the market path from player-specific business random draws.
+    E.advanceMonth(baseline);
+    E.advanceMonth(s);
+    const setback = s.log.find(l => l.title.includes("operating setback"));
+    assert.ok(setback && setback.amount < -4000);
+    const actualDistribution = s.cash - beforeCash - (baseline.cash - E.createBenchmarkGame("bootstrap", 250, undefined, profile).cash);
+    assert.ok(actualDistribution < -2500);
+    assert.ok(Math.abs(owned.lastProfit - actualDistribution) < 0.01);
+    assert.ok(Math.abs(owned.lifetimeProfit - actualDistribution) < 0.01);
+    assert.ok(Math.abs(s.stats.businessProfit - actualDistribution) < 0.01);
+    assert.ok(Math.abs(s.taxes[2026].business - actualDistribution) < 0.01);
+    assert.equal(owned.basis, beforeBasis, "a loss month cannot reinvest nonexistent profits");
+    if (profile === demand) {
+      assert.equal(owned.lossStreak, 1);
+      assert.equal(s.benchmarkBusinessStats.operatingLossMonths, 1);
+      assert.ok(Math.abs(s.benchmarkBusinessStats.totalOperatingLoss + actualDistribution) < 0.01);
+    }
+  }
+});
