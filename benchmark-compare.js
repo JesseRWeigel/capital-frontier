@@ -5,7 +5,7 @@
 const fs = require("node:fs");
 const { createHash } = require("node:crypto");
 const E = require("./engine.js");
-const { validTimeLimits } = require("./benchmark-subprocess.js");
+const { validTimeLimits, validStreamLimits } = require("./benchmark-subprocess.js");
 
 const VERSION_KEYS = ["accountingVersion", "marketModelVersion", "businessValuationVersion",
   "assetExecutionVersion", "derivativeExecutionVersion", "capitalTaxVersion"];
@@ -61,6 +61,7 @@ function evaluationKey(e) {
     VERSION_KEYS.every(k => positive(e.versions?.[k])) &&
     COMPUTE_KEYS.every(k => positive(e.compute?.[k])) &&
     validTimeLimits(e.compute.perMonthMs, e.compute.totalMs) &&
+    validStreamLimits(e.compute.maxInputBytes, e.compute.maxOutputBytesPerStream) &&
     ["process-output", "verified-model-reply"].includes(e.outputSource) &&
     ((e.adapter !== undefined) === (e.outputSource === "verified-model-reply")) &&
     (e.adapter === undefined || (typeof e.adapter?.protocol === "string" &&
@@ -176,6 +177,8 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         integer(receipt.compute.elapsedMs) && receipt.compute.elapsedMs > 0 &&
         receipt.compute.elapsedMs <= receipt.compute.totalMs,
         "Invalid completed compute elapsed time.");
+      assert(validStreamLimits(receipt.compute.maxInputBytes, receipt.compute.maxOutputBytesPerStream),
+        "Invalid completed compute stream limits.");
       if (expectedEvaluation !== undefined)
         assert(settings === JSON.stringify(expectedEvaluation), "Planned evaluator settings mismatch.");
       assert(/^[a-f0-9]{64}$/.test(t.marketPathSha256) && /^[a-f0-9]{64}$/.test(receipt.transcriptSha256),

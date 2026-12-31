@@ -427,3 +427,43 @@ test("completed receipts cannot exceed or omit their actual elapsed compute budg
     assert.throws(() => compareReceipts(bad), /Invalid completed compute elapsed time/);
   }
 });
+
+test("campaign and receipt comparisons refuse impossible subprocess stream budgets", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-stream-preflight-"));
+  const file = path.join(temp, "campaign.json");
+  const cli = (...args) => spawnSync(process.execPath, [path.join(__dirname, "..", "benchmark-compare.js"), ...args], { encoding: "utf8" });
+  try {
+    const baseline = structuredClone(fixture);
+    baseline.evaluation = compareReceipts(baseline).evaluation;
+    fs.writeFileSync(file, JSON.stringify(baseline));
+    assert.equal(cli("--campaign-sha256", file).status, 0);
+    assert.equal(cli(file).status, 0);
+    for (const field of ["maxInputBytes", "maxOutputBytesPerStream"]) {
+      for (const delta of [-1, 1]) {
+        const invalid = structuredClone(baseline);
+        invalid.evaluation.compute[field] += delta;
+        // A uniformly altered campaign is internally matched but cannot be
+        // emitted by the subprocess evaluator, whose stream limits are fixed.
+        for (const p of invalid.policies) for (const r of p.receipts) r.compute[field] += delta;
+        fs.writeFileSync(file, JSON.stringify(invalid));
+        const preflight = cli("--campaign-sha256", file);
+        assert.equal(preflight.status, 1, "preflight accepted impossible " + field);
+        assert.equal(preflight.stdout, "");
+        assert.match(preflight.stderr, /Invalid planned evaluator settings/);
+        // Without an explicit plan, equally impossible receipts must still
+        // fail rather than give a plausible-looking ranking.
+        delete invalid.evaluation;
+        fs.writeFileSync(file, JSON.stringify(invalid));
+        const compare = cli(file);
+        assert.equal(compare.status, 1, "comparison accepted impossible " + field);
+        assert.equal(compare.stdout, "");
+        assert.match(compare.stderr, /Invalid completed compute stream limits/);
+      }
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
