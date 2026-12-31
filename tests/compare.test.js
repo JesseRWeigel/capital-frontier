@@ -393,3 +393,25 @@ test("comparison CLI refuses a corrupted completed-receipt fault ledger instead 
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test("completed receipts reconcile terminal wealth to the marked balance sheet and tax ledger", () => {
+  const valid = structuredClone(fixture);
+  assert.equal(compareReceipts(valid).caseCount, 2);
+  for (const mutate of [
+    t => { t.terminalNetWorth += 1_000_000; },
+    t => { t.rawNetWorth += 100; },
+    t => { t.derivativeCloseoutProceeds += 100; },
+    t => { t.accruedTaxBalance += 100; t.terminalNetWorth -= 100; },
+    t => { t.unsettledTaxes.push({...t.unsettledTaxes[0]}); t.accruedTaxBalance += t.unsettledTaxes[0].balance; t.terminalNetWorth -= t.unsettledTaxes[0].balance; },
+    t => { t.unsettledTaxes[0].balance = null; },
+    t => { delete t.unsettledTaxes; }
+  ]) {
+    const b = structuredClone(valid);
+    mutate(b.policies[1].receipts[0].trial.terminal);
+    assert.throws(() => compareReceipts(b), /Invalid terminal accounting/);
+  }
+  // The engine and receipt independently round the pre/post-closeout
+  // balance sheet and the cash closeout, so one cent can legitimately differ.
+  valid.policies[1].receipts[0].trial.terminal.terminalNetWorth += 0.01;
+  assert.equal(compareReceipts(valid).caseCount, 2);
+});

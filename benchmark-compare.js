@@ -22,6 +22,38 @@ const median = xs => {
   return cashRound((sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2);
 };
 
+// All terminal accounting fields are emitted independently rounded to cents.
+function moneyCents(value) {
+  assert(finite(value), "Invalid terminal accounting amount.");
+  const scaled = Math.round(value * 100);
+  assert(Number.isSafeInteger(scaled) &&
+    cashRound(value) === value, "Invalid terminal accounting amount.");
+  return BigInt(scaled);
+}
+
+function validateTerminalAccounting(t) {
+  const raw = moneyCents(t.rawNetWorth);
+  const closeout = moneyCents(t.derivativeCloseoutProceeds);
+  const accrued = moneyCents(t.accruedTaxBalance);
+  const net = moneyCents(t.terminalNetWorth);
+  moneyCents(t.terminalCash);
+  assert(Array.isArray(t.unsettledTaxes), "Invalid terminal accounting tax ledger.");
+  const years = new Set();
+  let total = 0n;
+  for (const row of t.unsettledTaxes) {
+    assert(integer(row?.year) && row.year >= E.START_YEAR &&
+      row.year <= E.START_YEAR + E.GAME_MONTHS / 12 && !years.has(row.year),
+      "Invalid terminal accounting tax year.");
+    years.add(row.year);
+    total += moneyCents(row.balance);
+  }
+  assert(total === accrued, "Invalid terminal accounting accrued tax total.");
+  // The net worth before and after settlement and the cash closeout are
+  // separately rounded, and may differ by a cent when reconciled.
+  const difference = net - (raw + closeout - accrued);
+  assert(difference >= -1n && difference <= 1n, "Invalid terminal accounting net worth.");
+}
+
 // Canonical fields match the same evaluation controls checked across receipts.
 function evaluationKey(e) {
   const positive = n => integer(n) && n > 0;
@@ -159,6 +191,7 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         receipt.totalConsumedSlots === t.actions.consumed + receipt.policyOutputFaults.forfeitedSlots &&
         t.risk.monthEndRawNetWorthDrawdownDollars >= 0,
         "Invalid score or risk metrics.");
+      validateTerminalAccounting(t.terminal);
       const control = [t.marketPathSha256, t.terminal.initialNetWorth];
       if (planned.get(key) === null) planned.set(key, control);
       else assert(JSON.stringify(planned.get(key)) === JSON.stringify(control), "Paired market path or opening wealth mismatch.");
