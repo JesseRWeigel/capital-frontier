@@ -700,7 +700,11 @@ or action/compute/adapter settings, and a changed adapter identity within a
 policy. It enforces the 240-month horizon, reconciles consumed action slots
 (including forfeitures), verifies the JSON/envelope fault counts sum to fault
 months and that each fault consumes the whole monthly budget, checks that
-completed batches never exceeded their action budget, and retains bankruptcy, margin-call, drawdown,
+completed batches never exceeded their action budget, reconciles terminal net worth to
+raw marked wealth plus derivative closeout proceeds minus accrued taxes (allowing
+one cent for independently rounded values), checks that unsettled tax years are
+unique within the modeled horizon and their balances sum to accrued tax, and
+retains bankruptcy, margin-call, drawdown,
 terminal cash, rejected actions and output-fault counts per case. The report
 compares every policy pair using mean, median, best and worst signed terminal
 wealth deltas and wins/ties/losses. It intentionally does not collapse wealth
