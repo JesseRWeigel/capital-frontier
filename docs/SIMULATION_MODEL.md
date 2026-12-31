@@ -41,7 +41,7 @@ Bracket thresholds and the standard deduction grow by a modeled 2% annually. Mon
 
 ## Businesses
 
-Business revenue is influenced by scale, health, real growth, technology exposure, labor pressure, energy pressure, and operating noise. Profit can be distributed or reinvested. A newly opened company is marked at its startup capital cost, excluding the 4% formation expense. An expansion initially adds only its actual paid capital cost to the carrying mark. Each completed operating month refreshes an appraisal that blends invested capital (excluding formation costs, capped at the mature appraisal) toward the existing annualized modeled operating profit multiple over twelve months. The mature appraisal retains the 35% minimum recovery estimate. This is a stylized recognition of operating history, not a guarantee of a sale price; 6% brokerage and legal costs still reduce sale proceeds. No immediate opening or expansion can create a positive marked-value gain simply by committing cash. Existing saves without a carrying mark use elapsed operating age for their first appraisal; mature holdings retain the previous multiple, and later operations update the mark normally.
+Business revenue is influenced by scale, health, real growth, technology exposure, labor pressure, energy pressure, and operating noise. Ordinary operating setbacks reduce the month’s profit before distributions and voluntary reinvestment, and are included in modeled taxable business cash flow. Profit can be distributed or reinvested. A newly opened company is marked at its startup capital cost, excluding the 4% formation expense. An expansion initially adds only its actual paid capital cost to the carrying mark. Each completed operating month refreshes an appraisal that blends invested capital (excluding formation costs, capped at the mature appraisal) toward the existing annualized modeled operating profit multiple over twelve months. The mature appraisal retains the 35% minimum recovery estimate. This is a stylized recognition of operating history, not a guarantee of a sale price; 6% brokerage and legal costs still reduce sale proceeds. No immediate opening or expansion can create a positive marked-value gain simply by committing cash. Existing saves without a carrying mark use elapsed operating age for their first appraisal; mature holdings retain the previous multiple, and later operations update the mark normally.
 
 ## Property
 
@@ -149,6 +149,8 @@ complete report uses nominal, simulated dollars:
   beyond the horizon to pick up lucky outcomes.
 - Starting net worth, insolvency count and margin-call count are also reported
   to aid interpretation. Use the same starting scenario/seed set for comparisons.
+
+A complete report includes `accountingVersion: 2`: operating setbacks are included in monthly business profit, reinvestment eligibility, taxable business cash flow, and stressed loss diagnostics. Earlier version 1 reports omitted them from these totals; do not compare across versions. The reduced ownership report carries the same accounting marker.
 
 A complete report includes `capitalTaxVersion: 2`: short and long realized gains offset opposing losses before taxation, net losses reduce simulated ordinary income by at most $3,000/year, and unused capital losses carry forward by class (short losses consumed first). Version 2 also stacks long-term gains across the existing modeled preferential tax brackets instead of charging a flat rate determined solely by ordinary income. These are simulation thresholds, not current tax-law guidance. The simplified deduction is applied annually without separate taxable-income carryover calculations. Legacy closed years remain settled as before; missing carry fields default to zero. Use freshly seeded runs with matching markers; the reduced ownership comparison report also carries this tax marker.
 
@@ -528,14 +530,13 @@ operating flows force closure, with a cash cost of 5% of catalog cost times
 capacity, no proceeds, and basis surrendered using the existing modeled
 capital-loss ledger. The business is removed and cannot earn future income.
 Voluntary sales remain available through the existing mark and sale rule.
-Ordinary random setbacks are unchanged.
+Ordinary random setback draws and cost formulas are unchanged; the resulting expenses reduce monthly operating profit before distributions, reinvestment, and loss-streak evaluation.
 
 Policies get only current `businessConditions.demandMultiplier` and, for
 owned stressed businesses after operation, realized `utilization` and
 `lossStreak`. The evaluator receives `businessProfile` and
 `terminal.businessStress`, with counts of firm-month operating losses,
-sum of negative operating profits (before voluntary reinvestment and
-excluding random setbacks), forced wind-down count and shutdown cost,
+sum of negative operating profits (including random setbacks and before voluntary reinvestment), forced wind-down count and shutdown cost,
 successful launches, negative household-cash months, and worst month-end
 cash (including opening cash). Public-market fingerprints remain comparable
 for matched scenario/seed pairs. This experiment does not model customer

@@ -14,7 +14,7 @@ const gap6 = "employment-gap-6-v1";
 const gap12 = "employment-gap-12-v1";
 
 test("opt-in employment reporting does not change baseline game or runner receipts", () => {
-  // Exact serialized market-model-v3/capital-tax-v2 fixture. The initial
+  // Exact serialized market-model-v3/capital-tax-v2/accounting-v2 fixture. The initial
   // ledger now includes zero carry fields and the trial has a tax marker.
   const baseline = { game: E.serialize(E.createGame("bootstrap", 113)),
     observations: [createBenchmarkSession("bootstrap", 113).observe()], trials: [] };
@@ -22,6 +22,7 @@ test("opt-in employment reporting does not change baseline game or runner receip
     for (const policy of [cashOnly, monthlyBroadMarket]) {
       const trial = runTrial({ scenario, seed: 113, policy });
       // Explicit execution/model markers prevent comparing incompatible receipts.
+      assert.equal(trial.terminal.accountingVersion, 2);
       assert.equal(trial.terminal.assetExecutionVersion, 2);
       assert.equal(trial.terminal.marketModelVersion, 3);
       assert.equal(trial.terminal.derivativeExecutionVersion, 1);
@@ -46,6 +47,10 @@ test("opt-in employment reporting does not change baseline game or runner receip
       delete trial.risk.nonpositiveDerivativeMarkedNetWorthMonths;
     }
   }
+  assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
+    "51ebfaf227f4c95339b37e15a243e04d5b928c0a41d95f67b4d38eeb96f3ed72");
+  // Non-business policies retain their old receipts except the explicit accounting marker.
+  for (const trial of baseline.trials) trial.terminal.accountingVersion = 1;
   assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
     "1a7b9ac8f0c8312bfac674ed4818201cbb666c964b88f219b53cf6e3c1819ea5");
 });
@@ -90,7 +95,7 @@ test("both profiles expose only current monthly gross wage and book exactly that
       grossWages: Math.round(gross * 100) / 100, negativeCashMonths: negative,
       worstMonthEndCash: Math.round(worst * 100) / 100, businessLaunches: []
     });
-    assert.equal(result.accountingVersion, 1);
+    assert.equal(result.accountingVersion, 2);
     assert.equal(result.derivativeExecutionVersion, 1);
     assert.equal(result.marketModelVersion, 3);
   }
