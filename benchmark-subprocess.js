@@ -16,6 +16,8 @@ const validTimeLimits = (perMonthMs, totalMs) =>
   Number.isSafeInteger(totalMs) && totalMs >= 1 && totalMs <= MAX_TOTAL_MS;
 const MAX_INPUT_BYTES = 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
+const validStreamLimits = (inputBytes, outputBytesPerStream) =>
+  inputBytes === MAX_INPUT_BYTES && outputBytesPerStream === MAX_OUTPUT_BYTES;
 
 // Parse evaluator controls before "--"; never interpret child arguments as
 // evaluator flags. Both CLI adapters use identical names and validation.
@@ -220,4 +222,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { runSubprocessTrial, parseTrialOptions, validTimeLimits };
+module.exports = { runSubprocessTrial, parseTrialOptions, validTimeLimits, validStreamLimits };

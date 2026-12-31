@@ -652,7 +652,9 @@ verified-model replies only, `adapter` (`protocol`, `numCtx`, `numPredict`,
 `requestMs`). Select these settings before evaluation, e.g. from a separate
 development run under the intended scorer and adapter configuration.
 The planner rejects time limits outside the subprocess evaluator’s supported
-bounds (1–60,000 ms per month and 1–3,600,000 ms total).
+bounds (1–60,000 ms per month and 1–3,600,000 ms total), and requires the
+subprocess evaluator’s fixed input (1 MiB) and per-output-stream (256 KiB)
+limits in both planned settings and completed receipts. They are not CLI knobs.
 Completed receipts must also declare supported limits and a positive integer
 `compute.elapsedMs` no greater than `compute.totalMs`; an over-budget or
 missing elapsed time cannot be ranked. The evaluator uses the same final
