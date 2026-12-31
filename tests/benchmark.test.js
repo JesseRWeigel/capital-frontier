@@ -161,3 +161,49 @@ test("benchmark catalog quotes current bill income yield, including the rate flo
     assert.equal(JSON.parse(session.step(JSON.stringify({name: "advanceMonth", args: []}))).ok, true);
   }
 });
+
+test("benchmark protection charges the current exposure rather than a stale event quote", () => {
+  const { createBenchmarkSession } = require("../benchmark.js");
+  const s = createBenchmarkSession("bootstrap", 42);
+  const step = (name, ...args) => JSON.parse(s.step(JSON.stringify({name, args})));
+  const observe = () => JSON.parse(s.observe());
+  assert.ok(step("buyAsset", "vti", 1000).ok);
+  for (let i = 0; i < 9; i++) assert.ok(step("advanceMonth").ok);
+  const offer = observe().pendingEvent.choices.find(c => c.id === "protect");
+  assert.equal(offer.cost, 500);
+  assert.ok(step("buyAsset", "btc", 60000).ok);
+  const before = observe();
+  const value = Object.entries(before.portfolio).reduce((sum, [id, h]) => sum + h.units * before.prices[id], 0);
+  const premium = Math.min(25000, Math.max(500, Math.round(value * 0.012 * 100) / 100));
+  assert.ok(premium > offer.cost);
+  assert.ok(step("resolveEventChoice", "protect").ok);
+  const after = observe();
+  assert.ok(Math.abs(before.cash - after.cash - premium) < 1e-7, "actual exposure must determine premium");
+  assert.deepEqual(after.shockShield.coveredUnits, Object.fromEntries(Object.entries(before.portfolio).map(([id, h]) => [id, h.units])));
+});
+
+test("benchmark refuses a stale protection offer after assets are fully sold", () => {
+  const { createBenchmarkSession } = require("../benchmark.js");
+  const s = createBenchmarkSession("bootstrap", 42);
+  const step = (name, ...args) => JSON.parse(s.step(JSON.stringify({name, args})));
+  assert.ok(step("buyAsset", "vti", 10000).ok);
+  for (let i = 0; i < 9; i++) assert.ok(step("advanceMonth").ok);
+  assert.ok(step("sellAsset", "vti", "all").ok);
+  const before = s.observe();
+  assert.equal(step("resolveEventChoice", "protect").ok, false);
+  assert.equal(s.observe(), before);
+});
+
+test("benchmark repriced protection checks cash before committing any change", () => {
+  const { createBenchmarkSession } = require("../benchmark.js");
+  const s = createBenchmarkSession("bootstrap", 42);
+  const step = (name, ...args) => JSON.parse(s.step(JSON.stringify({name, args})));
+  assert.ok(step("buyAsset", "vti", 1000).ok);
+  for (let i = 0; i < 9; i++) assert.ok(step("advanceMonth").ok);
+  const quoted = JSON.parse(s.observe());
+  assert.equal(quoted.pendingEvent.choices.find(c => c.id === "protect").cost, 500);
+  assert.ok(step("buyAsset", "btc", quoted.cash - 500).ok);
+  const before = s.observe();
+  assert.equal(step("resolveEventChoice", "protect").ok, false);
+  assert.equal(s.observe(), before);
+});

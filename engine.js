@@ -1203,7 +1203,7 @@
       choices.push({
         id: "protect", kind: "protect", label: "Buy six-month protection",
         description: state.benchmarkMarketSeed !== undefined
-          ? "Receive cash for 35% of monthly spot-price losses on held units, capped at the units owned when purchased. No derivative coverage; the premium is spent even if markets rise."
+          ? "Receive cash for 35% of monthly spot-price losses on held units, capped at the units owned when purchased. No derivative coverage; the premium is 1.2% of current spot value at purchase ($500–$25,000), even if markets rise."
           : "Reduce negative public-market returns by 35%. The premium is spent even if markets rise.",
         cost: round(clamp(portfolioValue(state) * 0.012, 500, 25000)), strength: 0.35, months: 6
       });
@@ -1230,8 +1230,15 @@
   function resolveEventChoice(state, choiceId) {
     const event = state.pendingEvent;
     if (!event) return { ok: false, message: "There is no event decision waiting." };
-    const choice = (event.choices || []).find((candidate) => candidate.id === choiceId);
+    let choice = (event.choices || []).find((candidate) => candidate.id === choiceId);
     if (!choice) return { ok: false, message: "That response is not available." };
+    if (choice.kind === "protect" && state.benchmarkMarketSeed !== undefined) {
+      // The event quote predates any trades this turn. Price the same holdings
+      // we actually cover at purchase, rather than extending a stale premium.
+      const exposure = portfolioValue(state);
+      if (exposure < 1000) return { ok: false, message: "Protection requires at least $1,000 in current spot holdings." };
+      choice = { ...choice, cost: round(clamp(exposure * 0.012, 500, 25000)) };
+    }
     if (choice.kind === "pilot" && state.opportunities.length >= MAX_ACTIVE_PROJECTS) {
       return { ok: false, message: PROJECT_CAPACITY_MESSAGE };
     }
@@ -1269,7 +1276,9 @@
     }
     state.choices.push({ eventId: event.id, eventTitle: event.title, choiceId, choiceLabel: choice.label, date: currentDate(state).label });
     state.pendingEvent = null;
-    return { ok: true, message: `${choice.label} selected.` };
+    return { ok: true, message: choice.kind === "protect" && state.benchmarkMarketSeed !== undefined
+      ? `${choice.label} selected for $${choice.cost.toFixed(2)}.`
+      : `${choice.label} selected.` };
   }
 
   function availableDeals(state) {
