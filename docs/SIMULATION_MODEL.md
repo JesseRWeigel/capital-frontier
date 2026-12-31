@@ -28,7 +28,7 @@ This is a stylized factor model. It does not reproduce an exchange order book, i
 The model begins with the 2026 single-filer federal brackets and standard deduction. It includes:
 
 - Progressive ordinary-income tax
-- Preferential long-term capital-gain rates
+- Preferential long-term capital-gain rates stacked above taxable ordinary income, using the remaining standard deduction and the modeled 0%, 15%, and 20% bands
 - Payroll tax
 - Simplified self-employment tax
 - Net investment income tax
@@ -150,7 +150,7 @@ complete report uses nominal, simulated dollars:
 - Starting net worth, insolvency count and margin-call count are also reported
   to aid interpretation. Use the same starting scenario/seed set for comparisons.
 
-A complete report includes `capitalTaxVersion: 1`: short and long realized gains offset opposing losses before taxation, net losses reduce simulated ordinary income by at most $3,000/year, and unused capital losses carry forward by class (short losses consumed first). The simplified deduction is applied annually without separate taxable-income carryover calculations. Legacy closed years remain settled as before; missing carry fields default to zero. Use freshly seeded runs with matching markers; the reduced ownership comparison report also carries this tax marker.
+A complete report includes `capitalTaxVersion: 2`: short and long realized gains offset opposing losses before taxation, net losses reduce simulated ordinary income by at most $3,000/year, and unused capital losses carry forward by class (short losses consumed first). Version 2 also stacks long-term gains across the existing modeled preferential tax brackets instead of charging a flat rate determined solely by ordinary income. These are simulation thresholds, not current tax-law guidance. The simplified deduction is applied annually without separate taxable-income carryover calculations. Legacy closed years remain settled as before; missing carry fields default to zero. Use freshly seeded runs with matching markers; the reduced ownership comparison report also carries this tax marker.
 
 A complete report includes `derivativeExecutionVersion: 1` for fixed-quantity futures settlement. Older reports lack this marker; compare futures policies only with matching execution versions.
 

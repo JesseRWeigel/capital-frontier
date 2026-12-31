@@ -120,3 +120,24 @@ test("terminal wealth retains the ordinary marked assets and liabilities, separa
   assert.equal(r.bankruptcies, o.bankruptcies);
   assert.equal(r.marginCalls, o.stats.marginCalls);
 });
+
+test("large realized gain crosses preferential bands even when wages alone are below them", () => {
+  const s = createBenchmarkSession("bootstrap", 1);
+  assert.equal(step(s, "buyAsset", "btc", 50000).ok, true);
+  advance(s, E.GAME_MONTHS - 1);
+  assert.equal(step(s, "sellAsset", "btc", "all").ok, true);
+  advance(s, 1);
+  const o = read(s);
+  const ledger = o.taxes[o.date.year];
+  const factor = 1.02 ** (o.date.year - 2026);
+  const ordinary = ledger.wages + ledger.dividends + ledger.interest - 16100 * factor;
+  assert.ok(ordinary < 50400 * factor);
+  assert.ok(ordinary + ledger.longGains > 50400 * factor);
+  assert.ok(ordinary + ledger.longGains < 640600 * factor);
+  const capitalTax = cents((ordinary + ledger.longGains - 50400 * factor) * 0.15);
+  assert.ok(capitalTax > 50000);
+  assert.equal(E.calculateTax(ledger).capitalGains, capitalTax);
+  const r = report(s);
+  assert.equal(r.capitalTaxVersion, 2);
+  assert.equal(r.terminalNetWorth, cents(o.netWorth - r.accruedTaxBalance));
+});

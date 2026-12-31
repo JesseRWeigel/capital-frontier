@@ -849,3 +849,17 @@ test("unused capital loss persists across year-close and save reload, and future
   assert.equal(resumed.taxes[2028].shortLossCarry, 0);
   assert.equal(resumed.taxes[2028].longLossCarry, 0);
 });
+
+test("long-term gains stack above ordinary taxable income across modeled brackets", () => {
+  const ledger = {...E.createGame("bootstrap", 42).taxes[2026], wages: 16100 + 40000};
+  assert.equal(E.calculateTax({...ledger, longGains: 10400}).capitalGains, 0);
+  assert.equal(E.calculateTax({...ledger, longGains: 20400}).capitalGains, 1500);
+  assert.equal(E.calculateTax({...ledger, longGains: 610600}).capitalGains, 90530);
+  // Below the deduction, long gains consume its unused portion.
+  assert.equal(E.calculateTax({...ledger, wages: 6100, longGains: 70400}).capitalGains, 1500);
+  // Already in the modeled upper bracket; all additional gains are at 20%.
+  assert.equal(E.calculateTax({...ledger, wages: 16100 + 700000, longGains: 10000}).capitalGains, 2000);
+  // Indexed thresholds and deduction must also apply to future tax years.
+  assert.equal(E.calculateTax({...ledger, year: 2027, wages: (16100 + 40000) * 1.02,
+    longGains: 10400 * 1.02 + 10000}).capitalGains, 1500);
+});
