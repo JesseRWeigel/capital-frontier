@@ -83,7 +83,7 @@ function runSubprocessTrial({
   let monthsCompleted = 0;
   const policyOutputFaults = { source: trustedModelOutput ? "verified-model-reply" : "process-output",
     months: 0, json: 0, envelope: 0, forfeitedSlots: 0 };
-  const report = () => ({
+  const report = (elapsedMs = Math.ceil(performance.now() - start)) => ({
     version: 2,
     policyOutputFaults: { ...policyOutputFaults },
     scenario,
@@ -95,7 +95,7 @@ function runSubprocessTrial({
     compute: {
       perMonthMs, totalMs, maxInputBytes: MAX_INPUT_BYTES,
       maxOutputBytesPerStream: MAX_OUTPUT_BYTES,
-      policyInvocations, elapsedMs: Math.ceil(performance.now() - start)
+      policyInvocations, elapsedMs
     },
     transcriptSha256: transcript.digest("hex")
   });
@@ -188,8 +188,12 @@ function runSubprocessTrial({
       }
     });
     monthsCompleted = trial.terminal.monthsElapsed;
-    if (remaining() < 0) throw new PolicyFailure("total-budget", monthsCompleted);
-    return { ...report(), status: "complete", trial,
+    // Use the same measured, rounded elapsed time for the final budget gate
+    // and receipt: a later clock read must not turn a valid completion into
+    // a receipt that claims to exceed its own limit.
+    const elapsedMs = Math.ceil(performance.now() - start);
+    if (elapsedMs > totalMs) throw new PolicyFailure("total-budget", monthsCompleted);
+    return { ...report(elapsedMs), status: "complete", trial,
       totalConsumedSlots: trial.actions.consumed + policyOutputFaults.forfeitedSlots };
   } catch (error) {
     if (!(error instanceof PolicyFailure)) throw error;

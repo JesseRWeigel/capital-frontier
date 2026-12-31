@@ -653,6 +653,10 @@ verified-model replies only, `adapter` (`protocol`, `numCtx`, `numPredict`,
 development run under the intended scorer and adapter configuration.
 The planner rejects time limits outside the subprocess evaluator’s supported
 bounds (1–60,000 ms per month and 1–3,600,000 ms total).
+Completed receipts must also declare supported limits and a positive integer
+`compute.elapsedMs` no greater than `compute.totalMs`; an over-budget or
+missing elapsed time cannot be ranked. The evaluator uses the same final
+elapsed measurement for its completion gate and receipt.
 The extended fingerprint commits to these settings in canonical field
 order; even a uniform change to all receipts is rejected. Plans without
 this optional object retain their original case-only fingerprint.
