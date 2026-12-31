@@ -13,7 +13,7 @@ const envelope = trial => ({
   employmentProfile: trial.employmentProfile, businessProfile: trial.businessProfile,
   actionBudget: trial.actionBudget, monthsCompleted: 240,
   compute: { perMonthMs: 5000, totalMs: 120000, maxInputBytes: 1048576,
-    maxOutputBytesPerStream: 262144, policyInvocations: 240 },
+    maxOutputBytesPerStream: 262144, policyInvocations: 240, elapsedMs: 10000 },
   transcriptSha256: "a".repeat(64), policyOutputFaults: { source: "process-output", months: 0, json: 0, envelope: 0, forfeitedSlots: 0 },
   totalConsumedSlots: trial.actions.consumed, trial
 });
@@ -414,4 +414,16 @@ test("completed receipts reconcile terminal wealth to the marked balance sheet a
   // balance sheet and the cash closeout, so one cent can legitimately differ.
   valid.policies[1].receipts[0].trial.terminal.terminalNetWorth += 0.01;
   assert.equal(compareReceipts(valid).caseCount, 2);
+});
+
+test("completed receipts cannot exceed or omit their actual elapsed compute budget", () => {
+  const b = structuredClone(fixture);
+  const r = b.policies[0].receipts[0];
+  r.compute.elapsedMs = r.compute.totalMs;
+  assert.equal(compareReceipts(b).caseCount, 2);
+  for (const elapsed of [r.compute.totalMs + 1, -1, 0, 0.5, null, undefined]) {
+    const bad = structuredClone(b);
+    bad.policies[0].receipts[0].compute.elapsedMs = elapsed;
+    assert.throws(() => compareReceipts(bad), /Invalid completed compute elapsed time/);
+  }
 });

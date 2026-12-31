@@ -172,6 +172,10 @@ function compareReceipts(bundle, expectedCampaignSha256) {
             .map(k => [k, receipt.adapter[k]])) } : {}) };
       }
       assert(protocol === settings, "Evaluator versions, action, compute or adapter budget mismatch.");
+      assert(validTimeLimits(receipt.compute.perMonthMs, receipt.compute.totalMs) &&
+        integer(receipt.compute.elapsedMs) && receipt.compute.elapsedMs > 0 &&
+        receipt.compute.elapsedMs <= receipt.compute.totalMs,
+        "Invalid completed compute elapsed time.");
       if (expectedEvaluation !== undefined)
         assert(settings === JSON.stringify(expectedEvaluation), "Planned evaluator settings mismatch.");
       assert(/^[a-f0-9]{64}$/.test(t.marketPathSha256) && /^[a-f0-9]{64}$/.test(receipt.transcriptSha256),
