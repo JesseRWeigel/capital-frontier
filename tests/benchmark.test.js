@@ -6,13 +6,13 @@ const E = require("../engine.js");
 const Data = require("../data.js");
 const { createBenchmarkSession } = require("../benchmark.js");
 
-test("ordinary campaign keeps the historical random trajectory", () => {
+test("ordinary campaign preserves the seeded RNG state and market-model-v4 trajectory", () => {
   const state = E.createGame("bootstrap", 42);
   for (let month = 0; month < E.GAME_MONTHS; month++) E.advanceMonth(state);
   assert.equal(state.seed, 904795225);
-  assert.equal(state.prices.vti, 591.5772);
-  // Indexed wage withholding changes cash timing, not the seeded market path.
-  assert.equal(E.netWorth(state), 1047740.06);
+  assert.equal(state.prices.vti, 608.1994);
+  // Temporary trend expiry changes the quotes and wages, not this final RNG state.
+  assert.equal(E.netWorth(state), 1052686.94);
   assert.equal(state.benchmarkMarketSeed, undefined);
 });
 
@@ -131,7 +131,7 @@ test("ordinary event protection retains the original seeded price trajectory", (
   for (let i = 0; i < 6; i++) E.advanceMonth(state);
   assert.equal(state.prices.vti, 349.483);
   assert.equal(state.seed, 386956799);
-  // Indexed wage withholding changes cash timing, not the seeded market path.
+  // Temporary trend expiry changes the quotes and wages, not this final RNG state.
   assert.equal(E.netWorth(state), 131356.44);
   assert.equal(state.shockShield.coveredUnits, undefined);
 });
