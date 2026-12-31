@@ -306,3 +306,41 @@ test("campaign preflight refuses cases the actual benchmark CLI cannot launch", 
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test("campaign preflight rejects time budgets the subprocess evaluator cannot launch", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-time-preflight-"));
+  const plan = { version: 1, cases: [{ scenario: "bootstrap", seed: 42 }],
+    policies: [{ id: "cash", receipts: [] }, { id: "market", receipts: [] }],
+    evaluation: compareReceipts(fixture).evaluation };
+  const planPath = path.join(temp, "plan.json");
+  const cli = (file, ...args) => spawnSync(process.execPath, [path.join(__dirname, "..", file), ...args], { encoding: "utf8" });
+  try {
+    for (const [field, flag, value] of [
+      ["perMonthMs", "--per-month-ms", 60001],
+      ["totalMs", "--total-ms", 3600001]
+    ]) {
+      const invalid = structuredClone(plan);
+      invalid.evaluation.compute[field] = value;
+      fs.writeFileSync(planPath, JSON.stringify(invalid));
+      const launch = cli("benchmark-subprocess.js", "bootstrap", "42", flag, String(value),
+        "--", process.execPath, "-e", "throw new Error('policy must not launch')");
+      assert.equal(launch.status, 1);
+      assert.match(launch.stderr, /Invalid trial budget/);
+      const preflight = cli("benchmark-compare.js", "--campaign-sha256", planPath);
+      assert.equal(preflight.status, 1, "preflight accepted unsupported " + field);
+      assert.equal(preflight.stdout, "");
+      assert.match(preflight.stderr, /Invalid planned evaluator settings/);
+    }
+    plan.evaluation.compute.perMonthMs = 60000;
+    plan.evaluation.compute.totalMs = 3600000;
+    fs.writeFileSync(planPath, JSON.stringify(plan));
+    const valid = cli("benchmark-compare.js", "--campaign-sha256", planPath);
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.match(valid.stdout.trim(), /^[a-f0-9]{64}$/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

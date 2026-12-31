@@ -5,6 +5,7 @@
 const fs = require("node:fs");
 const { createHash } = require("node:crypto");
 const E = require("./engine.js");
+const { validTimeLimits } = require("./benchmark-subprocess.js");
 
 const VERSION_KEYS = ["accountingVersion", "marketModelVersion", "businessValuationVersion",
   "assetExecutionVersion", "derivativeExecutionVersion", "capitalTaxVersion"];
@@ -27,6 +28,7 @@ function evaluationKey(e) {
   assert(e && positive(e.actionBudget) && e.actionBudget <= 50 &&
     VERSION_KEYS.every(k => positive(e.versions?.[k])) &&
     COMPUTE_KEYS.every(k => positive(e.compute?.[k])) &&
+    validTimeLimits(e.compute.perMonthMs, e.compute.totalMs) &&
     ["process-output", "verified-model-reply"].includes(e.outputSource) &&
     ((e.adapter !== undefined) === (e.outputSource === "verified-model-reply")) &&
     (e.adapter === undefined || (typeof e.adapter?.protocol === "string" &&
