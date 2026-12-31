@@ -156,7 +156,7 @@ function createBenchmarkSession(scenarioId, seed, employmentProfile, businessPro
     return JSON.stringify({
       status: "complete",
       accountingVersion: 3,
-      marketModelVersion: 3,
+      marketModelVersion: 4,
       businessValuationVersion: 1,
       assetExecutionVersion: 2,
       derivativeExecutionVersion: 1,

@@ -899,3 +899,35 @@ test("modeled investment surtax cannot tax wages or operating income alone", () 
   assert.equal(E.calculateTax({...ledger, wages: 195000, business: 0, longGains: 10000}).niit, 190);
   assert.equal(E.calculateTax({...ledger, wages: 0, business: 0, longGains: 200000}).niit, 0);
 });
+
+test("temporary event trends expire after the last modeled month", () => {
+  const s = E.createBenchmarkGame("bootstrap", 1);
+  for (let i = 0; i < 9; i++) E.advanceMonth(s);
+  assert.equal(s.pendingEvent.id, "agents");
+  assert.equal(s.modifiers.months, 12);
+  const original = s.modifiers.aiTrend;
+  for (let i = 1; i <= 11; i++) {
+    E.advanceMonth(s);
+    assert.equal(s.pendingEvent, null);
+    assert.equal(s.modifiers.months, 12-i);
+    assert.ok(Math.abs(s.modifiers.aiTrend - original * 0.94 ** i) < 1e-12);
+  }
+  E.advanceMonth(s);
+  assert.equal(s.pendingEvent, null);
+  assert.equal(s.modifiers.months, 0);
+  for (const key of ["aiTrend", "spaceTrend", "energyTrend", "cryptoTrend", "property", "wageGrowth"])
+    assert.equal(s.modifiers[key], 0, key);
+});
+
+test("expired legacy trend residuals cannot affect the next advance", () => {
+  const s = E.createBenchmarkGame("bootstrap", 1);
+  for (let i = 0; i < 21; i++) E.advanceMonth(s);
+  assert.equal(s.modifiers.months, 0);
+  const stale = E.hydrate(E.serialize(s));
+  stale.modifiers.aiTrend = 0.085;
+  stale.modifiers.wageGrowth = -0.0014;
+  stale.modifiers.property = 0.08;
+  E.advanceMonth(s);
+  E.advanceMonth(stale);
+  assert.equal(E.serialize(stale), E.serialize(s));
+});
