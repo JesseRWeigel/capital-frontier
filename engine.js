@@ -1172,6 +1172,10 @@
     return "macro";
   }
 
+  function operationsCost(state) {
+    return round(clamp(businessValue(state) * 0.02, 1500, 50000));
+  }
+
   function buildEventChoices(state, event) {
     const sector = eventSector(event);
     const labels = {
@@ -1196,8 +1200,10 @@
     if (state.businesses.length) {
       choices.push({
         id: "operate", kind: "operate", label: "Reconfigure your operations",
-        description: "Spend now to improve execution and revenue across owned businesses for six months.",
-        cost: round(clamp(businessValue(state) * 0.02, 1500, 50000)), strength: 0.12, months: 6
+        description: state.benchmarkMarketSeed !== undefined
+          ? "Improve execution and revenue across businesses owned at purchase for six months. The indicative cost is 2% of their current marked value ($1,500–$50,000). Actual cost is recalculated at purchase."
+          : "Spend now to improve execution and revenue across owned businesses for six months.",
+        cost: operationsCost(state), strength: 0.12, months: 6
       });
     } else if (portfolioValue(state) >= 1000) {
       choices.push({
@@ -1239,6 +1245,12 @@
       if (exposure < 1000) return { ok: false, message: "Protection requires at least $1,000 in current spot holdings." };
       choice = { ...choice, cost: round(clamp(exposure * 0.012, 500, 25000)) };
     }
+    if (choice.kind === "operate" && state.benchmarkMarketSeed !== undefined) {
+      // Reconfiguration affects every currently owned business, including any
+      // purchased or expanded since the offer. Charge that same scope.
+      if (!state.businesses.length) return { ok: false, message: "Reconfiguration requires at least one currently owned business." };
+      choice = { ...choice, cost: operationsCost(state) };
+    }
     if (choice.kind === "pilot" && state.opportunities.length >= MAX_ACTIVE_PROJECTS) {
       return { ok: false, message: PROJECT_CAPACITY_MESSAGE };
     }
@@ -1276,7 +1288,7 @@
     }
     state.choices.push({ eventId: event.id, eventTitle: event.title, choiceId, choiceLabel: choice.label, date: currentDate(state).label });
     state.pendingEvent = null;
-    return { ok: true, message: choice.kind === "protect" && state.benchmarkMarketSeed !== undefined
+    return { ok: true, message: ["protect", "operate"].includes(choice.kind) && state.benchmarkMarketSeed !== undefined
       ? `${choice.label} selected for $${choice.cost.toFixed(2)}.`
       : `${choice.label} selected.` };
   }

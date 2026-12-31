@@ -14,7 +14,7 @@ const gap6 = "employment-gap-6-v1";
 const gap12 = "employment-gap-12-v1";
 
 test("opt-in employment reporting does not change baseline game or runner receipts", () => {
-  // Exact serialized market-model-v5/capital-tax-v3/accounting-v3 fixture. The initial
+  // Exact serialized market-model-v6/capital-tax-v3/accounting-v3 fixture. The initial
   // ledger now includes zero carry fields and the trial has a tax marker.
   const baseline = { game: E.serialize(E.createGame("bootstrap", 113)),
     observations: [createBenchmarkSession("bootstrap", 113).observe()], trials: [] };
@@ -24,7 +24,7 @@ test("opt-in employment reporting does not change baseline game or runner receip
       // Explicit execution/model markers prevent comparing incompatible receipts.
       assert.equal(trial.terminal.accountingVersion, 3);
       assert.equal(trial.terminal.assetExecutionVersion, 2);
-      assert.equal(trial.terminal.marketModelVersion, 5);
+      assert.equal(trial.terminal.marketModelVersion, 6);
       assert.equal(trial.terminal.derivativeExecutionVersion, 1);
       assert.equal(trial.terminal.capitalTaxVersion, 3);
       baseline.trials.push(trial);
@@ -48,7 +48,7 @@ test("opt-in employment reporting does not change baseline game or runner receip
     }
   }
   assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
-    "be777a244a82356fc9f226193c676e408fc9f161fa1db5ef61b1939c913b1b0b");
+    "de92fe35c41b9d4de0808e5135c1321bf765f5ce1bc4934fcbac0fb268890128");
 
 });
 
@@ -94,7 +94,7 @@ test("both profiles expose only current monthly gross wage and book exactly that
     });
     assert.equal(result.accountingVersion, 3);
     assert.equal(result.derivativeExecutionVersion, 1);
-    assert.equal(result.marketModelVersion, 5);
+    assert.equal(result.marketModelVersion, 6);
   }
 });
 
