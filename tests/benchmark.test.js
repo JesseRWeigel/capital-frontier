@@ -207,3 +207,44 @@ test("benchmark repriced protection checks cash before committing any change", (
   assert.equal(step("resolveEventChoice", "protect").ok, false);
   assert.equal(s.observe(), before);
 });
+
+function operationsOfferSession() {
+  const { createBenchmarkSession } = require("../benchmark.js");
+  const s = createBenchmarkSession("bootstrap", 42);
+  const step = (name, ...args) => JSON.parse(s.step(JSON.stringify({name, args})));
+  const observe = () => JSON.parse(s.observe());
+  assert.ok(step("buyBusiness", "detailing").ok);
+  for (let i = 0; i < 9; i++) assert.ok(step("advanceMonth").ok);
+  assert.equal(observe().pendingEvent.choices.find(c => c.id === "operate").cost, 1500);
+  return { s, step, observe };
+}
+
+test("benchmark reconfiguration charges current business value after new acquisitions", () => {
+  const { step, observe } = operationsOfferSession();
+  assert.ok(step("buyBusiness", "saas").ok);
+  const before = observe();
+  const price = Math.round(before.businesses.reduce((total, b) => total + b.markedValue, 0) * 0.02 * 100) / 100;
+  assert.ok(price > 1500 && price < 50000);
+  const result = step("resolveEventChoice", "operate");
+  assert.equal(result.ok, true);
+  assert.ok(Math.abs(before.cash - observe().cash - price) < 1e-7);
+  assert.match(result.message, new RegExp(price.toFixed(2).replace(".", "\\.")));
+  for (const b of observe().businesses) assert.deepEqual(b.eventBoost, { strength: 0.12, months: 6 });
+});
+
+test("benchmark rejects a stale operating response after selling every business", () => {
+  const { s, step, observe } = operationsOfferSession();
+  assert.ok(step("sellBusiness", observe().businesses[0].id).ok);
+  const before = s.observe();
+  assert.equal(step("resolveEventChoice", "operate").ok, false);
+  assert.equal(s.observe(), before);
+});
+
+test("benchmark reconfiguration verifies affordability of actual current scope before any effects", () => {
+  const { s, step, observe } = operationsOfferSession();
+  assert.ok(step("buyBusiness", "saas").ok);
+  assert.ok(step("buyAsset", "vti", observe().cash - 1500).ok);
+  const before = s.observe();
+  assert.equal(step("resolveEventChoice", "operate").ok, false);
+  assert.equal(s.observe(), before);
+});
