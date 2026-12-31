@@ -55,7 +55,7 @@ test("CLI matched grid distinguishes the leveraged SaaS blocked launch from an a
   const result = JSON.parse(output.stdout);
   assert.equal(result.version, 1);
   assert.equal(result.accountingVersion, 3);
-  assert.equal(result.marketModelVersion, 4);
+  assert.equal(result.marketModelVersion, 5);
   assert.equal(result.capitalTaxVersion, 3);
   assert.equal(result.trialCount, 28);
   assert.equal(result.cases.length, 1);
@@ -85,7 +85,7 @@ test("CLI matched grid distinguishes the leveraged SaaS blocked launch from an a
   const diff = jointDetailing.terminalNetWorth - match("gap12", "detailing").terminalNetWorth
     - match("demand", "detailing").terminalNetWorth + match("ordinary", "detailing").terminalNetWorth;
   assert.equal(interaction.meanTerminalNetWorthDifferenceOfDifferences, Math.round((diff + Number.EPSILON) * 100) / 100);
-  // Exact market-model-v4 interaction outcome, including realized loss offsets.
+  // Exact market-model-v5 interaction outcome, including realized loss offsets.
   assert.equal(interaction.meanTerminalNetWorthDifferenceOfDifferences, -443680.14);
   assert.equal(new Set(rows.map(r => r.marketPathSha256)).size, 1);
   assert.deepEqual(match("control", "saas").ownership, match("ordinary", "saas").ownership);

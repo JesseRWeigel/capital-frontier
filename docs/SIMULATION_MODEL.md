@@ -82,7 +82,7 @@ saves retain their original random streams (the market price rule below applies 
 Compare policies on identical sets of scenarios and seeds, including losses.
 Private operating risks still share a stream, so acquiring a different number
 of businesses, properties or projects can change their private outcomes.
-However, benchmark market-model versions 2 and 3 keep every public quote common
+However, benchmark market-model versions 2 and later keep every public quote common
 across policies for a given seed, even when one selects event protection.
 In ordinary campaigns the original protection mechanic still dampens falling
 prices. In benchmarks it instead pays a cash settlement for 35% of observed
@@ -94,7 +94,7 @@ tradable position, has no derivative coverage and is replaced (not stacked)
 if protection is purchased again. A sold unit receives no payment unless it
 is held again at advance time within the original cap. Payment enters the
 simulated short-term gains ledger; the premium is an expense and is not a
-separate tax deduction. This is a game convention, not an insurance product
+separate tax deduction. The displayed event premium is an indicative quote; at purchase the benchmark recalculates 1.2% of current spot holdings (minimum $500, maximum $25,000), requires at least $1,000 in eligible spot holdings, and checks affordability before changing state. This is a game convention, not an insurance product
 or tax recommendation. Existing browser games and ordinary saves are unchanged.
 Start fresh for scored benchmark trials; pre-version-2 benchmark states with
 an active protection but no recorded covered units cannot claim a cash credit.
@@ -156,7 +156,7 @@ A complete report includes `capitalTaxVersion: 3`: short and long realized gains
 
 A complete report includes `derivativeExecutionVersion: 1` for fixed-quantity futures settlement. Older reports lack this marker; compare futures policies only with matching execution versions.
 
-A complete report also includes `marketModelVersion: 4`. Version 4 clears temporary event trend residuals after their final active month, rather than freezing them indefinitely. Existing saves with expired residuals clear them on their next advance. Overlapping events retain the existing shared timer and decay rule. Version 2 introduced
+A complete report also includes `marketModelVersion: 5`. Version 5 recalculates the protection premium from covered spot exposure at purchase instead of accepting a stale event quote. Version 4 clears temporary event trend residuals after their final active month, rather than freezing them indefinitely. Existing saves with expired residuals clear them on their next advance. Overlapping events retain the existing shared timer and decay rule. Version 2 introduced
 common-price protection; version 3 removes duplicate Treasury bill carry from
 price appreciation while retaining cash income and the same seeded market shocks.
 Existing saves retain past prices and balances, but new monthly advances use
