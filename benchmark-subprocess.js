@@ -9,6 +9,11 @@ const { runTrial, DEFAULT_ACTION_BUDGET } = require("./benchmark-runner.js");
 
 const DEFAULT_PER_MONTH_MS = 5000;
 const DEFAULT_TOTAL_MS = 120000;
+const MAX_PER_MONTH_MS = 60000;
+const MAX_TOTAL_MS = 3600000;
+const validTimeLimits = (perMonthMs, totalMs) =>
+  Number.isSafeInteger(perMonthMs) && perMonthMs >= 1 && perMonthMs <= MAX_PER_MONTH_MS &&
+  Number.isSafeInteger(totalMs) && totalMs >= 1 && totalMs <= MAX_TOTAL_MS;
 const MAX_INPUT_BYTES = 1024 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
 
@@ -18,8 +23,8 @@ function parseTrialOptions(args) {
   const profiles = { "--employment-profile": "employmentProfile", "--business-profile": "businessProfile" };
   const budgets = {
     "--action-budget": ["actionBudget", 50],
-    "--per-month-ms": ["perMonthMs", 60000],
-    "--total-ms": ["totalMs", 3600000]
+    "--per-month-ms": ["perMonthMs", MAX_PER_MONTH_MS],
+    "--total-ms": ["totalMs", MAX_TOTAL_MS]
   };
   const options = {};
   for (let i = 0; i < args.length; i += 2) {
@@ -52,8 +57,7 @@ function runSubprocessTrial({
       args.some(arg => typeof arg !== "string")) {
     throw new TypeError("Expected a trusted executable and string arguments.");
   }
-  if (!Number.isSafeInteger(perMonthMs) || perMonthMs < 1 || perMonthMs > 60000 ||
-      !Number.isSafeInteger(totalMs) || totalMs < 1 || totalMs > 3600000) {
+  if (!validTimeLimits(perMonthMs, totalMs)) {
     throw new RangeError("Policy time limits must be positive integer milliseconds within supported bounds.");
   }
 
@@ -212,4 +216,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { runSubprocessTrial, parseTrialOptions };
+module.exports = { runSubprocessTrial, parseTrialOptions, validTimeLimits };

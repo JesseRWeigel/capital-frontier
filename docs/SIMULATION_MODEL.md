@@ -650,6 +650,8 @@ It has the same shape as a comparison report's `evaluation` object:
 verified-model replies only, `adapter` (`protocol`, `numCtx`, `numPredict`,
 `requestMs`). Select these settings before evaluation, e.g. from a separate
 development run under the intended scorer and adapter configuration.
+The planner rejects time limits outside the subprocess evaluator’s supported
+bounds (1–60,000 ms per month and 1–3,600,000 ms total).
 The extended fingerprint commits to these settings in canonical field
 order; even a uniform change to all receipts is rejected. Plans without
 this optional object retain their original case-only fingerprint.
