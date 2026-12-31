@@ -14,7 +14,7 @@ const envelope = trial => ({
   actionBudget: trial.actionBudget, monthsCompleted: 240,
   compute: { perMonthMs: 5000, totalMs: 120000, maxInputBytes: 1048576,
     maxOutputBytesPerStream: 262144, policyInvocations: 240 },
-  transcriptSha256: "a".repeat(64), policyOutputFaults: { source: "process-output", months: 0 },
+  transcriptSha256: "a".repeat(64), policyOutputFaults: { source: "process-output", months: 0, json: 0, envelope: 0, forfeitedSlots: 0 },
   totalConsumedSlots: trial.actions.consumed, trial
 });
 const fixture = {
@@ -94,6 +94,8 @@ test("rejects unreconciled output fault slots", () => {
   b.policies[0].receipts[0].policyOutputFaults.months = 1;
   assert.throws(() => compareReceipts(b), /Invalid score/);
   b.policies[0].receipts[0].totalConsumedSlots = 4;
+  b.policies[0].receipts[0].policyOutputFaults.json = 1;
+  b.policies[0].receipts[0].policyOutputFaults.forfeitedSlots = 4;
   assert.equal(compareReceipts(b).cases[0].outcomes[0].outputFaultMonths, 1);
 });
 
@@ -340,6 +342,53 @@ test("campaign preflight rejects time budgets the subprocess evaluator cannot la
     const valid = cli("benchmark-compare.js", "--campaign-sha256", planPath);
     assert.equal(valid.status, 0, valid.stderr);
     assert.match(valid.stdout.trim(), /^[a-f0-9]{64}$/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("completed receipts must reconcile the output-fault reasons, forfeitures and submitted action counts", () => {
+  const b = structuredClone(fixture);
+  const r = b.policies[0].receipts[0];
+  Object.assign(r.policyOutputFaults, { months: 2, json: 1, envelope: 1, forfeitedSlots: 8 });
+  r.totalConsumedSlots = 8;
+  assert.equal(compareReceipts(b).caseCount, 2);
+  for (const mutate of [
+    receipt => { receipt.policyOutputFaults.json++; },
+    receipt => { receipt.policyOutputFaults.envelope = -1; },
+    receipt => { receipt.policyOutputFaults.forfeitedSlots--; },
+    receipt => { delete receipt.policyOutputFaults.json; },
+    receipt => { receipt.trial.actions.attempted++; },
+    receipt => { receipt.trial.actions.overBudget++; }
+  ]) {
+    const bad = structuredClone(b);
+    mutate(bad.policies[0].receipts[0]);
+    assert.throws(() => compareReceipts(bad), /Invalid score or risk metrics/);
+  }
+});
+
+test("comparison CLI refuses a corrupted completed-receipt fault ledger instead of emitting a ranking", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-fault-ledger-"));
+  try {
+    const file = path.join(temp, "bundle.json");
+    const b = structuredClone(fixture);
+    const receipt = b.policies[0].receipts[0];
+    Object.assign(receipt.policyOutputFaults, { months: 1, json: 1, envelope: 0, forfeitedSlots: 4 });
+    receipt.totalConsumedSlots = 4;
+    const cli = () => spawnSync(process.execPath, [path.join(__dirname, "..", "benchmark-compare.js"), file], { encoding: "utf8" });
+    fs.writeFileSync(file, JSON.stringify(b));
+    const valid = cli();
+    assert.equal(valid.status, 0, valid.stderr);
+    assert.equal(JSON.parse(valid.stdout).caseCount, 2);
+    receipt.policyOutputFaults.forfeitedSlots = 0;
+    fs.writeFileSync(file, JSON.stringify(b));
+    const invalid = cli();
+    assert.equal(invalid.status, 1);
+    assert.equal(invalid.stdout, "");
+    assert.match(invalid.stderr, /Invalid score or risk metrics/);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
