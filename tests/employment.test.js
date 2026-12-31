@@ -25,7 +25,7 @@ test("opt-in employment reporting does not change baseline game or runner receip
       assert.equal(trial.terminal.assetExecutionVersion, 2);
       assert.equal(trial.terminal.marketModelVersion, 3);
       assert.equal(trial.terminal.derivativeExecutionVersion, 1);
-      assert.equal(trial.terminal.capitalTaxVersion, 1);
+      assert.equal(trial.terminal.capitalTaxVersion, 2);
       baseline.trials.push(trial);
       const matched = runTrial({ scenario, seed: 113, policy, employmentProfile: control });
       assert.equal(matched.employmentProfile, control);

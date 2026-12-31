@@ -305,8 +305,15 @@
     const ordinary = ledger.wages + ledger.business + ledger.dividends + ledger.interest + realized.shortGain - realized.deduction - ledger.depreciation;
     const taxableOrdinary = Math.max(0, ordinary - standardDeduction);
     const federal = progressiveTax(taxableOrdinary, ledger.year);
-    const longRate = taxableOrdinary > 640600 * inflationFactor ? 0.20 : taxableOrdinary > 50400 * inflationFactor ? 0.15 : 0;
-    const capitalGains = realized.longGain * longRate;
+    // Stack realized long gains on taxable ordinary income. The unused
+    // deduction reduces long gains before applying the modeled 0/15/20% bands.
+    const taxableLong = Math.max(0, realized.longGain - Math.max(0, standardDeduction - ordinary));
+    const combined = taxableOrdinary + taxableLong;
+    const lower = 50400 * inflationFactor;
+    const upper = 640600 * inflationFactor;
+    const midSlice = Math.max(0, Math.min(combined, upper) - Math.max(taxableOrdinary, lower));
+    const topSlice = Math.max(0, combined - Math.max(taxableOrdinary, upper));
+    const capitalGains = midSlice * 0.15 + topSlice * 0.20;
     const payroll = Math.min(ledger.wages, 184500 * inflationFactor) * 0.0765;
     const selfEmployment = Math.max(0, ledger.business) * 0.1413;
     const state = Math.max(0, ordinary + realized.longGain) * 0.045;
