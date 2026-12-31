@@ -54,7 +54,7 @@ test("CLI matched grid distinguishes the leveraged SaaS blocked launch from an a
   assert.equal(output.status, 0, output.stderr);
   const result = JSON.parse(output.stdout);
   assert.equal(result.version, 1);
-  assert.equal(result.accountingVersion, 2);
+  assert.equal(result.accountingVersion, 3);
   assert.equal(result.capitalTaxVersion, 2);
   assert.equal(result.trialCount, 28);
   assert.equal(result.cases.length, 1);

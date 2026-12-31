@@ -863,3 +863,29 @@ test("long-term gains stack above ordinary taxable income across modeled bracket
   assert.equal(E.calculateTax({...ledger, year: 2027, wages: (16100 + 40000) * 1.02,
     longGains: 10400 * 1.02 + 10000}).capitalGains, 1500);
 });
+
+test("property repair cash outlay is included in reported monthly and lifetime rent cash flow", () => {
+  const state = E.createBenchmarkGame("bootstrap", 9);
+  const control = E.createBenchmarkGame("bootstrap", 9);
+  for (const game of [state, control]) assert.equal(E.takeLoan(game, 30000).ok, true);
+  assert.equal(E.buyProperty(state, "duplex").ok, true);
+  const owned = state.properties[0];
+  const spec = E.getProperty(owned.type);
+  const before = state.cash;
+  const controlBefore = control.cash;
+  const interest = owned.mortgage * owned.rate / 12;
+  E.advanceMonth(state);
+  E.advanceMonth(control);
+  const repair = state.log.find(entry => entry.title.includes("capital repair"));
+  assert.ok(repair && repair.amount < -5000);
+  const realizedCash = state.cash - before - (control.cash - controlBefore);
+  assert.ok(realizedCash < -5000);
+  assert.ok(Math.abs(owned.lastCashFlow - realizedCash) < 0.01);
+  assert.ok(Math.abs(state.stats.rentProfit - realizedCash) < 0.01);
+  // A modeled capital repair outlay is not a current operating deduction.
+  const rent = owned.occupied ? spec.rent : 0;
+  assert.equal(state.taxes[2026].business, rent - spec.rent * spec.expenses - interest);
+  const serialized = E.hydrate(E.serialize(state));
+  assert.equal(serialized.properties[0].lastCashFlow, owned.lastCashFlow);
+  assert.equal(serialized.stats.rentProfit, state.stats.rentProfit);
+});
