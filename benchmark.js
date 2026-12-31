@@ -160,7 +160,7 @@ function createBenchmarkSession(scenarioId, seed, employmentProfile, businessPro
       businessValuationVersion: 1,
       assetExecutionVersion: 2,
       derivativeExecutionVersion: 1,
-      capitalTaxVersion: 2,
+      capitalTaxVersion: 3,
       scenario: state.scenario,
       monthsElapsed: state.monthsElapsed,
       initialNetWorth,

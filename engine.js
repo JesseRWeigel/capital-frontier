@@ -317,7 +317,13 @@
     const payroll = Math.min(ledger.wages, 184500 * inflationFactor) * 0.0765;
     const selfEmployment = Math.max(0, ledger.business) * 0.1413;
     const state = Math.max(0, ordinary + realized.longGain) * 0.045;
-    const niit = Math.max(0, ordinary + realized.longGain - 200000 * inflationFactor) * 0.038;
+    // The modeled investment surtax is limited to net investment income,
+    // not all income above the threshold. Business income is treated as
+    // ordinary operating income in this simplified ledger.
+    const investmentIncome = Math.max(0, ledger.dividends + ledger.interest +
+      realized.shortGain + realized.longGain - realized.deduction);
+    const niit = Math.min(investmentIncome,
+      Math.max(0, ordinary + realized.longGain - 200000 * inflationFactor)) * 0.038;
     return {
       federal: round(federal), capitalGains: round(capitalGains), payroll: round(payroll),
       selfEmployment: round(selfEmployment), state: round(state), niit: round(niit),

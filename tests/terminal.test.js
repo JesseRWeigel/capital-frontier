@@ -138,6 +138,6 @@ test("large realized gain crosses preferential bands even when wages alone are b
   assert.ok(capitalTax > 50000);
   assert.equal(E.calculateTax(ledger).capitalGains, capitalTax);
   const r = report(s);
-  assert.equal(r.capitalTaxVersion, 2);
+  assert.equal(r.capitalTaxVersion, 3);
   assert.equal(r.terminalNetWorth, cents(o.netWorth - r.accruedTaxBalance));
 });
