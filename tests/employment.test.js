@@ -14,7 +14,7 @@ const gap6 = "employment-gap-6-v1";
 const gap12 = "employment-gap-12-v1";
 
 test("opt-in employment reporting does not change baseline game or runner receipts", () => {
-  // Exact serialized market-model-v3/capital-tax-v1 fixture. The initial
+  // Exact serialized market-model-v3/capital-tax-v2 fixture. The initial
   // ledger now includes zero carry fields and the trial has a tax marker.
   const baseline = { game: E.serialize(E.createGame("bootstrap", 113)),
     observations: [createBenchmarkSession("bootstrap", 113).observe()], trials: [] };
@@ -47,7 +47,7 @@ test("opt-in employment reporting does not change baseline game or runner receip
     }
   }
   assert.equal(createHash("sha256").update(JSON.stringify(baseline)).digest("hex"),
-    "0c05edb63c597d849ce3a3bface8baec70381c8fe0f97291126cfed871a826e8");
+    "1a7b9ac8f0c8312bfac674ed4818201cbb666c964b88f219b53cf6e3c1819ea5");
 });
 
 test("both profiles expose only current monthly gross wage and book exactly that wage through year boundaries", () => {
