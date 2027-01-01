@@ -628,3 +628,52 @@ test("comparison refuses malformed fingerprint and verified-adapter identities r
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test("comparison preserves raw risk diagnostics and refuses impossible month counts", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-raw-risk-"));
+  const file = path.join(temp, "bundle.json");
+  const cli = b => {
+    fs.writeFileSync(file, JSON.stringify(b));
+    return spawnSync(process.execPath, [path.join(__dirname, "..", "benchmark-compare.js"), file], { encoding: "utf8" });
+  };
+  try {
+    const valid = cli(fixture);
+    assert.equal(valid.status, 0);
+    const variants = [
+      risk => { delete risk.nonpositiveRawNetWorthMonths; },
+      risk => { risk.nonpositiveRawNetWorthMonths = 241; },
+      risk => { risk.nonpositiveRawNetWorthMonths = -1; },
+      risk => { risk.monthEndRawNetWorthDrawdownFraction = -0.1; },
+      risk => { risk.monthEndRawNetWorthDrawdownFraction = "0.5"; }
+    ];
+    const results = variants.map(mutate => {
+      const b = structuredClone(fixture);
+      mutate(b.policies[0].receipts[0].trial.risk);
+      return cli(b);
+    });
+    assert.deepEqual(results.map(r => r.status), variants.map(() => 1));
+    for (const r of results) {
+      assert.equal(r.stdout, "");
+      assert.match(r.stderr, /Invalid raw risk diagnostics/);
+    }
+    const output = JSON.parse(valid.stdout);
+    for (const c of output.cases) for (const o of c.outcomes) {
+      const risk = fixture.policies.find(p => p.id === o.policy).receipts.find(r => r.seed === c.seed).trial.risk;
+      assert.equal(o.drawdownDollars, risk.monthEndRawNetWorthDrawdownDollars);
+      assert.deepEqual(o.rawRisk, {
+        drawdownDollars: risk.monthEndRawNetWorthDrawdownDollars,
+        drawdownFraction: risk.monthEndRawNetWorthDrawdownFraction,
+        nonpositiveMonths: risk.nonpositiveRawNetWorthMonths
+      });
+    }
+    // A loss beyond the positive peak is allowed if wealth becomes negative.
+    const insolvent = structuredClone(fixture);
+    insolvent.policies[0].receipts[0].trial.risk.monthEndRawNetWorthDrawdownFraction = 1.2;
+    assert.equal(cli(insolvent).status, 0);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
