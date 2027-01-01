@@ -4,6 +4,7 @@
 // This interface is not a sandbox for executing arbitrary untrusted code.
 const E = require("./engine.js");
 const Data = require("./data.js");
+const MARKET_MODEL_VERSION = 6;
 
 const schemas = Object.freeze({
   advanceMonth: [],
@@ -156,7 +157,7 @@ function createBenchmarkSession(scenarioId, seed, employmentProfile, businessPro
     return JSON.stringify({
       status: "complete",
       accountingVersion: 3,
-      marketModelVersion: 6,
+      marketModelVersion: MARKET_MODEL_VERSION,
       businessValuationVersion: 1,
       assetExecutionVersion: 2,
       derivativeExecutionVersion: 1,
@@ -195,4 +196,4 @@ function createBenchmarkSession(scenarioId, seed, employmentProfile, businessPro
 }
 
 const policyActionNames = Object.freeze(Object.keys(schemas).filter(name => name !== "advanceMonth"));
-module.exports = { createBenchmarkSession, parseAction, policyActionNames };
+module.exports = { createBenchmarkSession, parseAction, policyActionNames, MARKET_MODEL_VERSION };
