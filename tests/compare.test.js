@@ -467,3 +467,48 @@ test("campaign and receipt comparisons refuse impossible subprocess stream budge
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test("current-model receipts must match an independently replayed case, not merely each other", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-market-replay-"));
+  const file = path.join(temp, "bundle.json");
+  const cli = (...args) => spawnSync(process.execPath, [path.join(__dirname, "..", "benchmark-compare.js"), ...args], { encoding: "utf8" });
+  try {
+    const b = structuredClone(fixture);
+    b.evaluation = compareReceipts(b).evaluation;
+    fs.writeFileSync(file, JSON.stringify(b));
+    const plan = cli("--campaign-sha256", file);
+    assert.equal(plan.status, 0, plan.stderr);
+    const expected = plan.stdout.trim();
+    const valid = cli(file, "--expect-campaign", expected);
+    assert.equal(valid.status, 0, valid.stderr);
+    const wrongPath = runTrial({ scenario: "bootstrap", seed: 999, policy: cashOnly });
+    const mutations = [
+      [r => { r.trial.marketPathSha256 = wrongPath.marketPathSha256; r.trial.endingVtiPrice = wrongPath.endingVtiPrice; }, /replayed market path/],
+      [r => { r.trial.endingVtiPrice += 1; }, /replayed ending quote/],
+      [r => { r.trial.terminal.initialNetWorth += 1000; }, /replayed opening wealth/]
+    ];
+    for (const [mutate, reason] of mutations) {
+      const bad = structuredClone(b);
+      for (const policy of bad.policies) mutate(policy.receipts.find(r => r.seed === 307));
+      fs.writeFileSync(file, JSON.stringify(bad));
+      // Still internally matched, and the entire plan fingerprint is unchanged.
+      assert.equal(cli("--campaign-sha256", file).stdout.trim(), expected);
+      const refused = cli(file, "--expect-campaign", expected);
+      assert.equal(refused.status, 1, "uniformly wrong receipt pair must be rejected");
+      assert.equal(refused.stdout, "");
+      assert.match(refused.stderr, reason);
+    }
+    assert.equal(JSON.parse(valid.stdout).marketPathVerification, "replayed-current-model");
+    // Older matching model versions cannot be independently replayed with
+    // the current engine. Retain historical comparison, explicitly labeled.
+    const historical = structuredClone(b);
+    historical.evaluation.versions.marketModelVersion--;
+    for (const policy of historical.policies) for (const r of policy.receipts) r.trial.terminal.marketModelVersion--;
+    assert.equal(compareReceipts(historical).marketPathVerification, "paired-only");
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

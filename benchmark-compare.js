@@ -5,6 +5,8 @@
 const fs = require("node:fs");
 const { createHash } = require("node:crypto");
 const E = require("./engine.js");
+const { MARKET_MODEL_VERSION } = require("./benchmark.js");
+const { replayMarketPath } = require("./benchmark-market-path.js");
 const { validTimeLimits, validStreamLimits } = require("./benchmark-subprocess.js");
 
 const VERSION_KEYS = ["accountingVersion", "marketModelVersion", "businessValuationVersion",
@@ -125,6 +127,7 @@ function compareReceipts(bundle, expectedCampaignSha256) {
     assert(expectedCampaignSha256 === digest, "Campaign fingerprint mismatch.");
   }
   let protocol, evaluation;
+  const replayedCases = new Map();
   const rows = bundle.policies.map(p => {
     assert(Array.isArray(p.receipts) && p.receipts.length === planned.size, "Missing or extra policy receipts.");
     const receipts = new Map();
@@ -199,6 +202,17 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         t.risk.monthEndRawNetWorthDrawdownDollars >= 0,
         "Invalid score or risk metrics.");
       validateTerminalAccounting(t.terminal);
+      if (t.terminal.marketModelVersion === MARKET_MODEL_VERSION) {
+        // Pairwise equality alone misses uniformly mislabeled receipts. The
+        // current model's exogenous path can be replayed once per case even
+        // when the original policy is unavailable. Historical versions retain
+        // paired-only checks because their engine is not available here.
+        if (!replayedCases.has(key)) replayedCases.set(key, replayMarketPath(t));
+        const expected = replayedCases.get(key);
+        assert(t.marketPathSha256 === expected.marketPathSha256, "Receipt disagrees with replayed market path.");
+        assert(t.endingVtiPrice === expected.endingVtiPrice, "Receipt disagrees with replayed ending quote.");
+        assert(t.terminal.initialNetWorth === expected.initialNetWorth, "Receipt disagrees with replayed opening wealth.");
+      }
       const control = [t.marketPathSha256, t.terminal.initialNetWorth];
       if (planned.get(key) === null) planned.set(key, control);
       else assert(JSON.stringify(planned.get(key)) === JSON.stringify(control), "Paired market path or opening wealth mismatch.");
@@ -234,7 +248,9 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         losses: deltas.filter(x => x < 0).length });
     }
   }
-  return { version: 1, campaignSha256: digest, caseCount: cases.length, evaluation, policies: rows.map(({ policy, identity: [model, digest] }) => ({ policy, ...(model === null ? {} : { model, digest }) })), cases, comparisons };
+  return { version: 1, campaignSha256: digest, caseCount: cases.length, evaluation,
+    marketPathVerification: evaluation.versions.marketModelVersion === MARKET_MODEL_VERSION ? "replayed-current-model" : "paired-only",
+    policies: rows.map(({ policy, identity: [model, digest] }) => ({ policy, ...(model === null ? {} : { model, digest }) })), cases, comparisons };
 }
 
 if (require.main === module) {

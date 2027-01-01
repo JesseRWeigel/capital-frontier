@@ -703,7 +703,16 @@ from both the plan and the receipts.
 The comparator refuses duplicate, missing, wrong-profile or incomplete
 receipts, unequal market paths/opening wealth, mismatched simulation versions
 or action/compute/adapter settings, and a changed adapter identity within a
-policy. It enforces the 240-month horizon, reconciles consumed action slots
+policy. For the current market-model version it also independently replays the
+public 240-month exogenous path once per declared case (without calling any
+policy), and verifies the path fingerprint, final VTI quote and opening net
+worth against that case. This catches a uniformly mislabeled seed or shared
+incorrect opening value even when all paired receipts agree. The comparison
+reports `marketPathVerification: "replayed-current-model"`; matching other
+versions, for which the current engine cannot establish the original path,
+retain the existing paired-only check, labeled `"paired-only"`. The replay is
+not a verification of the policy's actions, private outcomes or receipt
+authenticity. It enforces the 240-month horizon, reconciles consumed action slots
 (including forfeitures), verifies the JSON/envelope fault counts sum to fault
 months and that each fault consumes the whole monthly budget, checks that
 completed batches never exceeded their action budget, reconciles terminal net worth to

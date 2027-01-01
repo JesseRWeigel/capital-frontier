@@ -6,6 +6,7 @@ const { createHash } = require("node:crypto");
 const E = require("./engine.js");
 const Data = require("./data.js");
 const { createBenchmarkSession, parseAction } = require("./benchmark.js");
+const { recordMarketPath } = require("./benchmark-market-path.js");
 
 const DEFAULT_ACTION_BUDGET = 4;
 const round = (value, places = 2) => Math.round((value + Number.EPSILON) * 10 ** places) / 10 ** places;
@@ -31,11 +32,7 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
   // Fingerprint only public path data. Private accounting, event-generated
   // IDs and player-dependent event choices may legitimately differ.
   const marketPath = createHash("sha256");
-  const recordMarketPath = observation => marketPath.update(JSON.stringify([
-    observation.monthsElapsed, observation.metrics, observation.prices,
-    observation.modifiers, observation.pendingEvent?.title ?? null
-  ]) + "\n");
-  recordMarketPath(final);
+  recordMarketPath(marketPath, final);
   let peak = final.netWorth;
   let maxDollars = 0;
   let maxFraction = 0;
@@ -101,7 +98,7 @@ function runTrial({ scenario, seed, policy, actionBudget = DEFAULT_ACTION_BUDGET
 
     if (!JSON.parse(session.step(advanceAction)).ok) throw new Error("Benchmark clock could not advance.");
     final = JSON.parse(session.observe());
-    recordMarketPath(final);
+    recordMarketPath(marketPath, final);
     peak = Math.max(peak, final.netWorth);
     maxDollars = Math.max(maxDollars, peak - final.netWorth);
     if (peak > 0) maxFraction = Math.max(maxFraction, (peak - final.netWorth) / peak);
