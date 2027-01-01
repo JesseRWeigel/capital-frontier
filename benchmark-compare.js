@@ -201,6 +201,14 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         receipt.totalConsumedSlots === t.actions.consumed + receipt.policyOutputFaults.forfeitedSlots &&
         t.risk.monthEndRawNetWorthDrawdownDollars >= 0,
         "Invalid score or risk metrics.");
+      const rawRisk = {
+        drawdownDollars: t.risk.monthEndRawNetWorthDrawdownDollars,
+        drawdownFraction: t.risk.monthEndRawNetWorthDrawdownFraction,
+        nonpositiveMonths: t.risk.nonpositiveRawNetWorthMonths
+      };
+      assert(finite(rawRisk.drawdownFraction) && rawRisk.drawdownFraction >= 0 &&
+        integer(rawRisk.nonpositiveMonths) && rawRisk.nonpositiveMonths <= E.GAME_MONTHS,
+        "Invalid raw risk diagnostics.");
       validateTerminalAccounting(t.terminal);
       // Market hashes are deliberately equal across stress treatments. A
       // receipt's terminal diagnostics must independently name the treatment
@@ -242,7 +250,7 @@ function compareReceipts(bundle, expectedCampaignSha256) {
       receipts.set(key, { transcriptSha256: receipt.transcriptSha256, terminalNetWorth: t.terminal.terminalNetWorth, terminalCash: t.terminal.terminalCash,
         ...(hasMarked ? { derivativeMarkedRisk: { drawdownDollars: marked[0], drawdownFraction: marked[1], nonpositiveMonths: marked[2] } } : {}),
         bankruptcies: t.terminal.bankruptcies, marginCalls: t.terminal.marginCalls,
-        drawdownDollars: t.risk.monthEndRawNetWorthDrawdownDollars, rejectedActions: t.actions.rejected,
+        drawdownDollars: rawRisk.drawdownDollars, rawRisk, rejectedActions: t.actions.rejected,
         outputFaultMonths: receipt.policyOutputFaults.months, consumedSlots: receipt.totalConsumedSlots });
     }
     return { policy: p.id, receipts, identity: JSON.parse(identity) };

@@ -728,7 +728,11 @@ raw marked wealth plus derivative closeout proceeds minus accrued taxes (allowin
 one cent for independently rounded values), checks that unsettled tax years are
 unique within the modeled horizon and their balances sum to accrued tax, and
 retains bankruptcy, margin-call, drawdown,
-terminal cash, rejected actions and output-fault counts per case. The report
+terminal cash, rejected actions and output-fault counts per case. Each outcome
+includes a `rawRisk` object with the reported raw drawdown dollars, drawdown
+fraction and nonpositive month count (bounded by the 240-month horizon). The
+existing `drawdownDollars` field remains available. Negative wealth can produce
+a fractional drawdown greater than one, so that fraction is not capped at one. The report
 compares every policy pair using mean, median, best and worst signed terminal
 wealth deltas and wins/ties/losses. It intentionally does not collapse wealth
 and risk into an arbitrary composite rank.
