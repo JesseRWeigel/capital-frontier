@@ -677,3 +677,58 @@ test("comparison preserves raw risk diagnostics and refuses impossible month cou
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test("comparison preserves uncredited capital in late projects and rejects contradictory project accounting", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-late-projects-"));
+  const file = path.join(temp, "bundle.json");
+  const cli = b => {
+    fs.writeFileSync(file, JSON.stringify(b));
+    return spawnSync(process.execPath, [path.join(__dirname, "..", "benchmark-compare.js"), file], { encoding: "utf8" });
+  };
+  try {
+    const c = { scenario: "bootstrap", seed: 42 };
+    const lateProject = runTrial({ ...c, policy: ({ observe, request }) => {
+      const observation = JSON.parse(observe());
+      if (observation.monthsElapsed === 239) {
+        const deal = observation.availableDeals.find(d => !d.taken && d.cost < observation.cash);
+        assert.ok(deal);
+        assert.equal(JSON.parse(request(JSON.stringify({ name: "takeDeal", args: [deal.key] }))).ok, true);
+      }
+    } });
+    assert.equal(lateProject.terminal.unresolvedProjects.count, 1);
+    const bundle = { version: 1, cases: [c], policies: [
+      { id: "cash", receipts: [envelope(runTrial({...c, policy: cashOnly}))] },
+      { id: "late-project", receipts: [envelope(lateProject)] }
+    ] };
+    const valid = cli(bundle);
+    assert.equal(valid.status, 0, valid.stderr);
+    const variants = [
+      t => { delete t.unresolvedProjects; },
+      t => { t.unresolvedProjects.count = 6; },
+      t => { t.unresolvedProjects.count = 0; },
+      t => { t.unresolvedProjects.committedCapital = 0; },
+      t => { t.unresolvedProjects.committedCapital = -1; },
+      t => { t.unresolvedProjects.creditedValue = 1000; },
+      t => { t.unresolvedProjects.committedCapital = "1000"; }
+    ];
+    const results = variants.map(mutate => {
+      const b = structuredClone(bundle);
+      mutate(b.policies[1].receipts[0].trial.terminal);
+      return cli(b);
+    });
+    assert.deepEqual(results.map(r => r.status), variants.map(() => 1));
+    for (const r of results) {
+      assert.equal(r.stdout, "");
+      assert.match(r.stderr, /Invalid unresolved project accounting/);
+    }
+    const [cash, late] = JSON.parse(valid.stdout).cases[0].outcomes;
+    assert.deepEqual(cash.unresolvedProjects, { count: 0, committedCapital: 0, creditedValue: 0 });
+    assert.deepEqual(late.unresolvedProjects, lateProject.terminal.unresolvedProjects);
+    assert.equal(late.terminalNetWorth, lateProject.terminal.terminalNetWorth);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

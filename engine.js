@@ -1584,7 +1584,7 @@
   }
 
   return {
-    VERSION, START_YEAR, START_MONTH, GAME_MONTHS, MONTHS,
+    VERSION, START_YEAR, START_MONTH, GAME_MONTHS, MONTHS, MAX_ACTIVE_PROJECTS,
     createGame, createBenchmarkGame, validateBenchmarkCase, benchmarkEmployment, benchmarkBusinessConditions, currentDate, advanceMonth, netWorth, liquidNetWorth, portfolioValue,
     businessValue, propertyEquity, loanBalance, allocation, marginStatus, score, assetIncomeYield,
     opportunitySignals, calculateTax, progressiveTax, amortizedPayment,

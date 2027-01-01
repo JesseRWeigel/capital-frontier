@@ -41,6 +41,13 @@ function validateTerminalAccounting(t) {
   const accrued = moneyCents(t.accruedTaxBalance);
   const net = moneyCents(t.terminalNetWorth);
   moneyCents(t.terminalCash);
+  const projects = t.unresolvedProjects;
+  assert(integer(projects?.count) && projects.count <= E.MAX_ACTIVE_PROJECTS &&
+    finite(projects.committedCapital) && projects.committedCapital >= 0 &&
+    Number.isSafeInteger(Math.round(projects.committedCapital * 100)) &&
+    cashRound(projects.committedCapital) === projects.committedCapital &&
+    (projects.count === 0) === (projects.committedCapital === 0) &&
+    projects.creditedValue === 0, "Invalid unresolved project accounting.");
   assert(Array.isArray(t.unsettledTaxes), "Invalid terminal accounting tax ledger.");
   const years = new Set();
   let total = 0n;
@@ -249,6 +256,8 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         integer(marked[2]) && marked[2] <= E.GAME_MONTHS, "Invalid derivative-marked risk diagnostics.");
       receipts.set(key, { transcriptSha256: receipt.transcriptSha256, terminalNetWorth: t.terminal.terminalNetWorth, terminalCash: t.terminal.terminalCash,
         ...(hasMarked ? { derivativeMarkedRisk: { drawdownDollars: marked[0], drawdownFraction: marked[1], nonpositiveMonths: marked[2] } } : {}),
+        unresolvedProjects: { count: t.terminal.unresolvedProjects.count,
+          committedCapital: t.terminal.unresolvedProjects.committedCapital, creditedValue: 0 },
         bankruptcies: t.terminal.bankruptcies, marginCalls: t.terminal.marginCalls,
         drawdownDollars: rawRisk.drawdownDollars, rawRisk, rejectedActions: t.actions.rejected,
         outputFaultMonths: receipt.policyOutputFaults.months, consumedSlots: receipt.totalConsumedSlots });
