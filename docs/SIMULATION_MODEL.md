@@ -707,7 +707,15 @@ policy. For the current market-model version it also independently replays the
 public 240-month exogenous path once per declared case (without calling any
 policy), and verifies the path fingerprint, final VTI quote and opening net
 worth against that case. This catches a uniformly mislabeled seed or shared
-incorrect opening value even when all paired receipts agree. The comparison
+incorrect opening value even when all paired receipts agree. Because market
+paths are shared across stress profiles,
+the comparator also requires the terminal employment and business diagnostics to
+match their declared selectors (or to be absent when no selector was used).
+For current-model employment profiles it independently totals the gross wage
+schedule and unemployed/reduced-wage month counts during replay. This catches
+incorrect reported employment treatment even when all paired receipts agree.
+Business operating outcomes remain policy-dependent and are not independently
+replayed. The comparison
 reports `marketPathVerification: "replayed-current-model"`; matching other
 versions, for which the current engine cannot establish the original path,
 retain the existing paired-only check, labeled `"paired-only"`. The replay is

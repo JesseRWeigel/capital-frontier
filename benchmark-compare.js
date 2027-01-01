@@ -202,6 +202,19 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         t.risk.monthEndRawNetWorthDrawdownDollars >= 0,
         "Invalid score or risk metrics.");
       validateTerminalAccounting(t.terminal);
+      // Market hashes are deliberately equal across stress treatments. A
+      // receipt's terminal diagnostics must independently name the treatment
+      // it actually reports, including absence of diagnostics for no profile.
+      for (const [selector, diagnostic, label] of [
+        ["employmentProfile", "employmentStress", "employment stress"],
+        ["businessProfile", "businessStress", "business stress"]
+      ]) {
+        const selected = t[selector];
+        assert(selected === receipt[selector] && (selected === undefined ?
+          !Object.hasOwn(t.terminal, diagnostic) :
+          typeof selected === "string" && t.terminal[diagnostic]?.profile === selected),
+          `Receipt disagrees with declared ${label} profile.`);
+      }
       if (t.terminal.marketModelVersion === MARKET_MODEL_VERSION) {
         // Pairwise equality alone misses uniformly mislabeled receipts. The
         // current model's exogenous path can be replayed once per case even
@@ -212,6 +225,10 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         assert(t.marketPathSha256 === expected.marketPathSha256, "Receipt disagrees with replayed market path.");
         assert(t.endingVtiPrice === expected.endingVtiPrice, "Receipt disagrees with replayed ending quote.");
         assert(t.terminal.initialNetWorth === expected.initialNetWorth, "Receipt disagrees with replayed opening wealth.");
+        if (expected.employment) {
+          assert(Object.keys(expected.employment).every(k => t.terminal.employmentStress[k] === expected.employment[k]),
+            "Receipt disagrees with replayed employment stress wages or month counts.");
+        }
       }
       const control = [t.marketPathSha256, t.terminal.initialNetWorth];
       if (planned.get(key) === null) planned.set(key, control);
