@@ -17,6 +17,8 @@ const keyOf = x => JSON.stringify([x.scenario, x.seed, ...PROFILES.map(k => x[k]
 const assert = (ok, message) => { if (!ok) throw new Error(message); };
 const integer = n => Number.isSafeInteger(n) && n >= 0;
 const finite = n => Number.isFinite(n);
+const fingerprint = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const nonblank = value => typeof value === "string" && value.trim().length > 0;
 const cashRound = n => Math.round(n * 100) / 100;
 const average = xs => cashRound(xs.reduce((a, b) => a + b, 0) / xs.length);
 const median = xs => {
@@ -66,8 +68,7 @@ function evaluationKey(e) {
     validStreamLimits(e.compute.maxInputBytes, e.compute.maxOutputBytesPerStream) &&
     ["process-output", "verified-model-reply"].includes(e.outputSource) &&
     ((e.adapter !== undefined) === (e.outputSource === "verified-model-reply")) &&
-    (e.adapter === undefined || (typeof e.adapter?.protocol === "string" &&
-      e.adapter.protocol.length > 0 && ["numCtx", "numPredict", "requestMs"].every(k => positive(e.adapter[k])))),
+    (e.adapter === undefined || (nonblank(e.adapter?.protocol) && ["numCtx", "numPredict", "requestMs"].every(k => positive(e.adapter[k])))),
     "Invalid planned evaluator settings.");
   return [e.actionBudget, ...VERSION_KEYS.map(k => e.versions[k]), ...COMPUTE_KEYS.map(k => e.compute[k]),
     e.outputSource, e.adapter?.protocol ?? null, e.adapter?.numCtx ?? null, e.adapter?.numPredict ?? null,
@@ -94,8 +95,7 @@ function campaignPlan(bundle) {
     policyIds.add(p.id);
     if (Object.hasOwn(p, "modelIdentity")) {
       const m = p.modelIdentity;
-      assert(typeof m?.model === "string" && m.model.trim().length > 0 &&
-        typeof m.digest === "string" && /^[a-f0-9]{64}$/.test(m.digest), "Invalid planned model identity.");
+      assert(nonblank(m?.model) && fingerprint(m.digest), "Invalid planned model identity.");
       modelIdentities.set(p.id, [m.model, m.digest]);
     }
   }
@@ -122,7 +122,7 @@ function campaignSha256(bundle) {
 function compareReceipts(bundle, expectedCampaignSha256) {
   const { planned, digest, expectedEvaluation, modelIdentities } = campaignPlan(bundle);
   if (expectedCampaignSha256 !== undefined) {
-    assert(typeof expectedCampaignSha256 === "string" && /^[a-f0-9]{64}$/.test(expectedCampaignSha256),
+    assert(fingerprint(expectedCampaignSha256),
       "Invalid expected campaign fingerprint.");
     assert(expectedCampaignSha256 === digest, "Campaign fingerprint mismatch.");
   }
@@ -150,8 +150,8 @@ function compareReceipts(bundle, expectedCampaignSha256) {
       assert((receipt.adapter !== undefined) === (receipt.policyOutputFaults.source === "verified-model-reply"),
         "Policy output source and adapter disagree.");
       if (receipt.adapter !== undefined) {
-        assert(typeof receipt.adapter?.protocol === "string" && typeof receipt.adapter.model === "string" &&
-          /^[a-f0-9]{64}$/.test(receipt.adapter.digest) &&
+        assert(nonblank(receipt.adapter?.protocol) && nonblank(receipt.adapter.model) &&
+          fingerprint(receipt.adapter.digest) &&
           ["numCtx", "numPredict", "requestMs"].every(k => integer(receipt.adapter[k]) && receipt.adapter[k] > 0) &&
           receipt.adapter.receipts === E.GAME_MONTHS && receipt.adapter.guardFailure === null,
           "Incomplete or invalid adapter identity.");
@@ -184,7 +184,7 @@ function compareReceipts(bundle, expectedCampaignSha256) {
         "Invalid completed compute stream limits.");
       if (expectedEvaluation !== undefined)
         assert(settings === JSON.stringify(expectedEvaluation), "Planned evaluator settings mismatch.");
-      assert(/^[a-f0-9]{64}$/.test(t.marketPathSha256) && /^[a-f0-9]{64}$/.test(receipt.transcriptSha256),
+      assert(fingerprint(t.marketPathSha256) && fingerprint(receipt.transcriptSha256),
         "Missing path or transcript fingerprint.");
       assert([t.terminal.initialNetWorth, t.terminal.terminalNetWorth, t.terminal.terminalCash,
         t.risk?.monthEndRawNetWorthDrawdownDollars].every(finite) &&

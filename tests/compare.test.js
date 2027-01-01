@@ -586,3 +586,45 @@ test("current stress receipts retain their profiles and reconcile policy-indepen
   }
   assert.throws(() => compareReceipts(mislabeled), /employment stress profile/);
 });
+
+test("comparison refuses malformed fingerprint and verified-adapter identities rather than coercing them", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-receipt-evidence-"));
+  const file = path.join(temp, "bundle.json");
+  const cli = b => {
+    fs.writeFileSync(file, JSON.stringify(b));
+    return spawnSync(process.execPath, [path.join(__dirname, "..", "benchmark-compare.js"), file], { encoding: "utf8" });
+  };
+  try {
+    const valid = structuredClone(fixture);
+    assert.equal(cli(valid).status, 0);
+    const adapters = structuredClone(valid);
+    for (const p of adapters.policies) for (const r of p.receipts) {
+      r.policyOutputFaults.source = "verified-model-reply";
+      r.adapter = { protocol: "ollama-local-v4", model: p.id + ":local", digest: "a".repeat(64),
+        guardFailure: null, numCtx: 8192, numPredict: 512, requestMs: 45000, receipts: 240 };
+    }
+    assert.equal(cli(adapters).status, 0);
+    const variants = [
+      [valid, r => { r.transcriptSha256 = [r.transcriptSha256]; }, /fingerprint/],
+      [adapters, r => { r.adapter.digest = [r.adapter.digest]; }, /adapter identity/],
+      [adapters, r => { r.adapter.model = " "; }, /adapter identity/],
+      [adapters, r => { r.adapter.protocol = ""; }, /adapter identity/]
+    ];
+    const results = variants.map(([source, mutate, reason]) => {
+      const b = structuredClone(source);
+      for (const p of b.policies) for (const r of p.receipts) mutate(r);
+      const result = cli(b);
+      return { result, mutate, reason };
+    });
+    assert.deepEqual(results.map(({ result }) => result.status), variants.map(() => 1));
+    for (const { result, reason } of results) {
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, reason);
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
