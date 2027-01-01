@@ -512,3 +512,77 @@ test("current-model receipts must match an independently replayed case, not mere
     fs.rmSync(temp, { recursive: true, force: true });
   }
 });
+
+test("comparison CLI refuses stress-profile relabeling even when paired market paths match", () => {
+  const fs = require("node:fs");
+  const { spawnSync } = require("node:child_process");
+  const path = require("node:path");
+  const temp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "cf-stress-labels-"));
+  const file = path.join(temp, "bundle.json");
+  const cli = () => spawnSync(process.execPath, [path.join(__dirname, "..", "benchmark-compare.js"), file], { encoding: "utf8" });
+  try {
+    const b = structuredClone(fixture);
+    const baseline = () => { fs.writeFileSync(file, JSON.stringify(b)); return cli(); };
+    assert.equal(baseline().status, 0);
+    // The market path deliberately excludes both stress treatments. The
+    // same declared seed and market fingerprint do not establish treatment.
+    const mutate = (field, profile) => {
+      b.cases[0][field] = profile;
+      for (const p of b.policies) {
+        const receipt = p.receipts.find(r => r.seed === b.cases[0].seed);
+        receipt[field] = receipt.trial[field] = profile;
+      }
+    };
+    mutate("employmentProfile", "employment-gap-12-v1");
+    const wrongEmployment = baseline();
+    assert.equal(wrongEmployment.status, 1, wrongEmployment.stdout);
+    assert.equal(wrongEmployment.stdout, "");
+    assert.match(wrongEmployment.stderr, /employment stress/);
+    mutate("employmentProfile", undefined);
+    mutate("businessProfile", "business-demand-stress-v1");
+    const wrongBusiness = baseline();
+    assert.equal(wrongBusiness.status, 1, wrongBusiness.stdout);
+    assert.equal(wrongBusiness.stdout, "");
+    assert.match(wrongBusiness.stderr, /business stress/);
+    mutate("businessProfile", null);
+    delete b.cases[0].businessProfile; // null must not alias omitted in a receipt
+    const nullProfile = baseline();
+    assert.equal(nullProfile.status, 1);
+    assert.equal(nullProfile.stdout, "");
+    assert.match(nullProfile.stderr, /business stress/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("current stress receipts retain their profiles and reconcile policy-independent wages", () => {
+  const combined = { scenario: "leveraged", seed: 809, employmentProfile: "employment-gap-12-v1",
+    businessProfile: "business-demand-stress-v1" };
+  const b = { version: 1, cases: [combined], policies: [
+    { id: "cash", receipts: [envelope(runTrial({ ...combined, policy: cashOnly }))] },
+    { id: "market", receipts: [envelope(runTrial({ ...combined, policy: monthlyBroadMarket }))] }
+  ] };
+  assert.equal(compareReceipts(b).caseCount, 1);
+  const mutations = [
+    [t => { delete t.employmentStress; }, /employment stress profile/],
+    [t => { delete t.businessStress; }, /business stress profile/],
+    [t => { t.businessStress.profile = "business-control-v1"; }, /business stress profile/],
+    [t => { t.employmentStress.profile = "employment-gap-6-v1"; }, /employment stress profile/],
+    [t => { t.employmentStress.unemployedMonths = 6; }, /replayed employment stress/],
+    [t => { t.employmentStress.reducedWageMonths = 11; }, /replayed employment stress/],
+    [t => { t.employmentStress.grossWages += 1; }, /replayed employment stress/]
+  ];
+  for (const [mutate, reason] of mutations) {
+    const corrupt = structuredClone(b);
+    // Identically wrong receipts cannot establish the correct treatment.
+    for (const p of corrupt.policies) mutate(p.receipts[0].trial.terminal);
+    assert.throws(() => compareReceipts(corrupt), reason);
+  }
+  const mislabeled = structuredClone(b);
+  delete mislabeled.cases[0].employmentProfile;
+  for (const p of mislabeled.policies) {
+    delete p.receipts[0].employmentProfile;
+    delete p.receipts[0].trial.employmentProfile;
+  }
+  assert.throws(() => compareReceipts(mislabeled), /employment stress profile/);
+});
