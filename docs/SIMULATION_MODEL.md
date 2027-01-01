@@ -146,7 +146,9 @@ complete report uses nominal, simulated dollars:
 - `unresolvedProjects` reports count and committed capital but credits zero:
   projects cannot be sold before resolution, so neither expected payouts nor
   post-horizon RNG draws are scored. The driver must not advance the economy
-  beyond the horizon to pick up lucky outcomes.
+  beyond the horizon to pick up lucky outcomes. The paired comparator retains
+  this diagnostic for each outcome and refuses contradictory counts, committed
+  capital, or nonzero credited value; this does not authenticate the receipt.
 - Starting net worth, insolvency count and margin-call count are also reported
   to aid interpretation. Use the same starting scenario/seed set for comparisons.
 
